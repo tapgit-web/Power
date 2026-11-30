@@ -8,6 +8,8 @@ const MQTT_BROKER_URL = process.env.MQTT_BROKER_URL || 'mqtt://broker.emqx.io:18
 // Topics to listen to from industrial IoT gateways
 const DEFAULT_TOPICS = [
   'power/#',
+  'dark/#',
+  'dark/read',
   'TAP12/#',
   'TAP001/#',
   'TAP002/#',
@@ -18,6 +20,7 @@ const DEFAULT_TOPICS = [
   'telemetry/#',
   'precisol/#',
   'devices/#',
+  'read/#',
 ];
 
 const initializeMqtt = () => {
@@ -59,8 +62,11 @@ const initializeMqtt = () => {
             break;
           }
         }
-        if (!fallbackMachine && parts[0] !== 'power' && parts[0] !== 'v1') {
+        if (!fallbackMachine && !['power', 'v1', 'dark', 'read', 'devices', 'precisol'].includes(parts[0])) {
           fallbackMachine = parts[0];
+        }
+        if (!fallbackMachine) {
+          fallbackMachine = 'TAP002';
         }
 
         let parsedBody;
