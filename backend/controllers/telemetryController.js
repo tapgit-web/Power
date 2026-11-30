@@ -85,111 +85,127 @@ const parseGatewayPayload = (rawBody, defaultMachineId = '') => {
   };
 };
 
+// Shared Processing Pipeline for both HTTP Ingestion & MQTT Ingestion
+const processTelemetryPacket = async (rawBody, fallbackMachineId = '') => {
+  let routeMachineId = fallbackMachineId.trim();
+  if (['machines', 'read', 'ap', 'api'].includes(routeMachineId)) {
+    routeMachineId = '';
+  }
+  const parsed = parseGatewayPayload(rawBody, routeMachineId);
+  const { deviceId, timestamp, values } = parsed;
+  let machineId = (parsed.machineId || routeMachineId || '').trim();
+
+  // Auto-resolve machineId by deviceId from database if not explicitly provided
+  if (!machineId && deviceId && mongoose.connection.readyState === 1) {
+    try {
+      const found = await Machine.findOne({ deviceId });
+      if (found) {
+        machineId = found.machineId || found._id;
+      }
+    } catch (e) {}
+  }
+
+  if (!machineId) {
+    machineId = 'TAP002';
+  }
+
+  if (Object.keys(values).length === 0) {
+    return { success: false, error: 'No telemetry values found in payload', machineId };
+  }
+
+  const payload = {
+    machineId,
+    deviceId,
+    timestamp,
+    values,
+    receivedAt: Date.now(),
+  };
+
+  const registerKeys = Object.keys(values);
+  const samplePreview = registerKeys.slice(0, 6).map(k => `${k}: ${values[k]}`).join(', ');
+  console.log(`📥 [TELEMETRY INGESTION] Machine: "${machineId}" | Device: "${deviceId || 'N/A'}" | ${registerKeys.length} registers (${samplePreview}${registerKeys.length > 6 ? '...' : ''})`);
+
+  // 1. Broadcast to Web & Flutter dashboards immediately
+  broadcastTelemetry(machineId, payload);
+
+  let logged = false;
+
+  // 2. If MongoDB is connected, update machine metadata & check conditional logging
+  if (mongoose.connection.readyState === 1) {
+    let machine = await Machine.findById(machineId);
+
+    // Auto-register machine if it doesn't exist yet
+    if (!machine) {
+      machine = await Machine.create({
+        _id: machineId,
+        machineId,
+        displayName: machineId,
+        category: 'power_meters',
+        deviceId,
+        isActive: true,
+        isLoggingEnabled: false,
+        loggingIntervalSec: 60,
+      });
+      console.log(`✨ [Machine] Auto-discovered new machine: ${machineId}`);
+    }
+
+    // Update lastSeen & latestValues in Machine record
+    machine.lastSeen = new Date();
+    machine.latestValues = values;
+    if (deviceId && !machine.deviceId) {
+      machine.deviceId = deviceId;
+    }
+
+    // 3. Conditional Logging Check
+    const settings = await SystemSettings.findById('global_config');
+    const isGlobalOn = settings ? settings.globalLoggingEnabled : false;
+    const isMachineOn = machine.isLoggingEnabled;
+
+    if (isGlobalOn && isMachineOn) {
+      const now = Date.now();
+      const lastLogged = machine.lastLoggedAt ? new Date(machine.lastLoggedAt).getTime() : 0;
+      const intervalMs = (machine.loggingIntervalSec || 60) * 1000;
+
+      if (now - lastLogged >= intervalMs) {
+        await TelemetryLog.create({
+          machineId,
+          deviceId: deviceId || machine.deviceId,
+          timestamp: new Date(timestamp),
+          values,
+        });
+        machine.lastLoggedAt = new Date(now);
+        logged = true;
+      }
+    }
+
+    await machine.save();
+  }
+
+  return {
+    success: true,
+    machineId,
+    registersCount: registerKeys.length,
+    logged,
+    payload,
+  };
+};
+
 // Ingestion Handler: POST /api/machines/:machineId/read (or /api/telemetry/ingest)
 const ingestTelemetry = async (req, res) => {
   try {
-    let routeMachineId = (req.params.machineId || req.body?.machineId || req.query?.machineId || '').trim();
-    if (['machines', 'read', 'ap', 'api'].includes(routeMachineId)) {
-      routeMachineId = '';
-    }
-    const parsed = parseGatewayPayload(req.body, routeMachineId);
-    const { deviceId, timestamp, values } = parsed;
-    let machineId = (parsed.machineId || routeMachineId || '').trim();
+    const routeMachineId = (req.params.machineId || req.body?.machineId || req.query?.machineId || '').trim();
+    const result = await processTelemetryPacket(req.body, routeMachineId);
 
-    // Auto-resolve machineId by deviceId from database if not explicitly provided
-    if (!machineId && deviceId && mongoose.connection.readyState === 1) {
-      try {
-        const found = await Machine.findOne({ deviceId });
-        if (found) {
-          machineId = found.machineId || found._id;
-        }
-      } catch (e) {}
-    }
-
-    if (!machineId) {
-      machineId = 'TAP003';
-    }
-
-    if (Object.keys(values).length === 0) {
+    if (!result.success) {
       console.warn(`⚠️ [Telemetry Ingestion] Received request on "${req.originalUrl}" but 0 register values found! Body preview:`, JSON.stringify(req.body).slice(0, 300));
-      return res.status(400).json({ error: 'No telemetry values found in payload' });
-    }
-
-    const payload = {
-      machineId,
-      deviceId,
-      timestamp,
-      values,
-      receivedAt: Date.now(),
-    };
-
-    const registerKeys = Object.keys(values);
-    const samplePreview = registerKeys.slice(0, 6).map(k => `${k}: ${values[k]}`).join(', ');
-    console.log(`📥 [TELEMETRY INGESTION] Machine: "${machineId}" | Device: "${deviceId || 'N/A'}" | ${registerKeys.length} registers (${samplePreview}${registerKeys.length > 6 ? '...' : ''})`);
-
-    // 1. Broadcast to Web & Flutter dashboards immediately
-    broadcastTelemetry(machineId, payload);
-
-    let logged = false;
-
-    // 2. If MongoDB is connected, update machine metadata & check conditional logging
-    if (mongoose.connection.readyState === 1) {
-      let machine = await Machine.findById(machineId);
-
-      // Auto-register machine if it doesn't exist yet
-      if (!machine) {
-        machine = await Machine.create({
-          _id: machineId,
-          machineId,
-          displayName: machineId,
-          category: 'power_meters',
-          deviceId,
-          isActive: true,
-          isLoggingEnabled: false,
-          loggingIntervalSec: 60,
-        });
-        console.log(`✨ [Machine] Auto-discovered new machine: ${machineId}`);
-      }
-
-      // Update lastSeen & latestValues in Machine record
-      machine.lastSeen = new Date();
-      machine.latestValues = values;
-      if (deviceId && !machine.deviceId) {
-        machine.deviceId = deviceId;
-      }
-
-      // 3. Conditional Logging Check
-      // Telemetry is ONLY saved if both global logging and machine logging are enabled
-      const settings = await SystemSettings.findById('global_config');
-      const isGlobalOn = settings ? settings.globalLoggingEnabled : false;
-      const isMachineOn = machine.isLoggingEnabled;
-
-      if (isGlobalOn && isMachineOn) {
-        const now = Date.now();
-        const lastLogged = machine.lastLoggedAt ? new Date(machine.lastLoggedAt).getTime() : 0;
-        const intervalMs = (machine.loggingIntervalSec || 60) * 1000;
-
-        // Throttle writes by configured interval
-        if (now - lastLogged >= intervalMs) {
-          await TelemetryLog.create({
-            machineId,
-            deviceId: deviceId || machine.deviceId,
-            timestamp: new Date(timestamp),
-            values,
-          });
-          machine.lastLoggedAt = new Date(now);
-          logged = true;
-        }
-      }
-
-      await machine.save();
+      return res.status(400).json({ error: result.error });
     }
 
     return res.status(200).json({
       status: 'success',
-      machineId,
-      registersCount: Object.keys(values).length,
-      logged,
+      machineId: result.machineId,
+      registersCount: result.registersCount,
+      logged: result.logged,
     });
   } catch (error) {
     console.error('Ingestion error:', error);
@@ -390,6 +406,7 @@ const getPendingWrites = async (req, res) => {
 
 module.exports = {
   ingestTelemetry,
+  processTelemetryPacket,
   getLogs,
   exportLogsCsv,
   dispatchModbusWrite,

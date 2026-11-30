@@ -4,6 +4,7 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
 const { initializeSockets } = require('./sockets/socketManager');
+const { initializeMqtt } = require('./services/mqttService');
 
 // Load environment variables
 dotenv.config();
@@ -96,6 +97,9 @@ const PORT = process.env.PORT || 5000;
 // Connect to MongoDB Atlas and start HTTP + Socket.IO server
 const startServer = async () => {
   await connectDB();
+
+  // Initialize background MQTT telemetry subscriber
+  initializeMqtt();
 
   server.listen(PORT, () => {
     console.log(`=======================================================`);
