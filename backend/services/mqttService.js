@@ -26,6 +26,8 @@ const initializeMqtt = () => {
 
     mqttClient = mqtt.connect(MQTT_BROKER_URL, {
       clientId: `power_backend_${Math.random().toString(16).slice(2, 10)}`,
+      protocolVersion: 4, // Enforces MQTT Protocol Version 3.1.1
+      protocolId: 'MQTT',
       clean: true,
       connectTimeout: 10000,
       reconnectPeriod: 5000,
