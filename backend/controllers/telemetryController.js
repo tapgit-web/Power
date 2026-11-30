@@ -106,7 +106,7 @@ const processTelemetryPacket = async (rawBody, fallbackMachineId = '') => {
   }
 
   if (!machineId) {
-    machineId = 'TAP002';
+    machineId = 'dark';
   }
 
   if (Object.keys(values).length === 0) {
@@ -147,6 +147,14 @@ const processTelemetryPacket = async (rawBody, fallbackMachineId = '') => {
         loggingIntervalSec: 60,
       });
       console.log(`✨ [Machine] Auto-discovered new machine: ${machineId}`);
+
+      try {
+        const User = require('../models/User');
+        await User.updateMany(
+          { role: 'admin' },
+          { $addToSet: { assignedMachines: machineId }, $set: { allMachines: true } }
+        );
+      } catch (ue) {}
     }
 
     // Update lastSeen & latestValues in Machine record

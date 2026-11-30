@@ -7,17 +7,15 @@ const MQTT_BROKER_URL = process.env.MQTT_BROKER_URL || 'mqtt://broker.emqx.io:18
 
 // Topics to listen to from industrial IoT gateways
 const DEFAULT_TOPICS = [
-  'dark/#',
   'dark/read',
+  'dark/#',
+  '+/read',
   'power/#',
-  'TAP002/#',
   'TAP001/#',
+  'TAP002/#',
   'TAP003/#',
-  'TAP12/#',
   'MC_001/#',
   '4423A77ED7EF3E57B57F1CD28C6E0122/#',
-  'precisol/#',
-  'read/#',
 ];
 
 const initializeMqtt = () => {
@@ -50,20 +48,29 @@ const initializeMqtt = () => {
         const rawString = message.toString();
         console.log(`⚡ [MQTT MESSAGE] Received on "${topic}" (${rawString.length} bytes)`);
 
-        // Extract possible machine name from topic (e.g. power/TAP002/telemetry -> TAP002)
+        // Extract machine name from topic
+        // Pattern 1: {machineId}/read (e.g. dark/read -> 'dark')
+        // Pattern 2: power/{machineId}/telemetry
         const parts = topic.split('/');
         let fallbackMachine = '';
-        for (const part of parts) {
-          if (part.startsWith('TAP') || part.startsWith('MC_') || part.startsWith('SAFC_')) {
-            fallbackMachine = part;
-            break;
+
+        if (parts.length >= 2 && parts[parts.length - 1] === 'read') {
+          // Format: machineName/read (e.g. dark/read -> 'dark')
+          fallbackMachine = parts[0];
+        } else {
+          for (const part of parts) {
+            if (part.startsWith('TAP') || part.startsWith('MC_') || part.startsWith('SAFC_') || part.toLowerCase() === 'dark') {
+              fallbackMachine = part;
+              break;
+            }
+          }
+          if (!fallbackMachine && !['power', 'v1', 'telemetry', 'devices', 'precisol'].includes(parts[0])) {
+            fallbackMachine = parts[0];
           }
         }
-        if (!fallbackMachine && !['power', 'v1', 'dark', 'read', 'devices', 'precisol'].includes(parts[0])) {
-          fallbackMachine = parts[0];
-        }
+
         if (!fallbackMachine) {
-          fallbackMachine = 'TAP002';
+          fallbackMachine = 'dark';
         }
 
         let parsedBody;
