@@ -7,19 +7,16 @@ const MQTT_BROKER_URL = process.env.MQTT_BROKER_URL || 'mqtt://broker.emqx.io:18
 
 // Topics to listen to from industrial IoT gateways
 const DEFAULT_TOPICS = [
-  'power/#',
   'dark/#',
   'dark/read',
-  'TAP12/#',
-  'TAP001/#',
+  'power/#',
   'TAP002/#',
+  'TAP001/#',
   'TAP003/#',
+  'TAP12/#',
   'MC_001/#',
   '4423A77ED7EF3E57B57F1CD28C6E0122/#',
-  'v1/devices/me/telemetry',
-  'telemetry/#',
   'precisol/#',
-  'devices/#',
   'read/#',
 ];
 
