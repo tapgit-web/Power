@@ -8,6 +8,9 @@ const { broadcastTelemetry, broadcastModbusCommand, broadcastAlert } = require('
 const { canAccessMachine } = require('../middleware/auth');
 const { ROLES } = require('../config/constants');
 
+// In-memory cooldown guard to prevent duplicate alerts on concurrent packets
+const alertCooldownCache = new Map();
+
 // Parse gateway payload flexibly (supports arrays, Firebase-style {"0":...} objects, and root machine nesting)
 const parseGatewayPayload = (rawBody, defaultMachineId = '') => {
   let detectedMachineId = defaultMachineId;
@@ -208,9 +211,14 @@ const processTelemetryPacket = async (rawBody, fallbackMachineId = '') => {
         }
 
         if (condition) {
-          const lastTrig = rule.lastTriggeredAt ? new Date(rule.lastTriggeredAt).getTime() : 0;
+          const cacheKey = `${machineId}:${regKey}`;
+          const lastCacheTrig = alertCooldownCache.get(cacheKey) || 0;
+          const lastDbTrig = rule.lastTriggeredAt ? new Date(rule.lastTriggeredAt).getTime() : 0;
+          const lastTrig = Math.max(lastCacheTrig, lastDbTrig);
           const cooldownMs = Math.max(5, Number(rule.cooldownSec) || 60) * 1000;
           if (now - lastTrig >= cooldownMs) {
+            // Set in-memory lock immediately before async DB write to block concurrent duplicates
+            alertCooldownCache.set(cacheKey, now);
             const customLabel = machine.customLabels?.get?.(regKey) || regKey;
             const opSymbol = condition === 'HIGH' ? '>' : '<';
             const message = `${machine.displayName || machineId}: ${customLabel} (${regKey}) is ${numVal.toFixed(2)} (${opSymbol} ${threshold})`;

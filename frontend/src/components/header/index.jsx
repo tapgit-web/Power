@@ -35,8 +35,11 @@ const Header = () => {
         }
         refreshAlerts()
         const unsubscribe = subscribeToAlerts((newAlert) => {
-            setAlerts((prev) => [newAlert, ...prev].slice(0, 100))
-            setUnreadCount((c) => c + 1)
+            setAlerts((prev) => {
+                if (newAlert._id && prev.some((a) => a._id === newAlert._id)) return prev
+                setUnreadCount((c) => c + 1)
+                return [newAlert, ...prev].slice(0, 100)
+            })
             setLiveToast(newAlert)
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
                 try {

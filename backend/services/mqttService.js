@@ -2,15 +2,14 @@ const mqtt = require('mqtt');
 const { processTelemetryPacket } = require('../controllers/telemetryController');
 
 let mqttClient = null;
+const recentMqttMessages = new Map(); // Deduplicates overlapping broker deliveries
 
 const MQTT_BROKER_URL = process.env.MQTT_BROKER_URL || 'mqtt://broker.emqx.io:1883';
 const MQTT_USERNAME = process.env.MQTT_USERNAME || '';
 const MQTT_PASSWORD = process.env.MQTT_PASSWORD || '';
 
-// Topics to listen to from industrial IoT gateways
+// Topics to listen to from industrial IoT gateways (avoid overlapping wildcards)
 const DEFAULT_TOPICS = [
-  'dark/read',
-  'dark/#',
   '+/read',
   'TAP001/#',
   'TAP002/#',
@@ -51,6 +50,20 @@ const initializeMqtt = () => {
     mqttClient.on('message', async (topic, message) => {
       try {
         const rawString = message.toString();
+
+        // Deduplicate identical MQTT deliveries within 500ms
+        const dedupKey = `${topic}::${rawString}`;
+        const nowMs = Date.now();
+        const prevMs = recentMqttMessages.get(dedupKey);
+        if (prevMs && nowMs - prevMs < 500) {
+          return;
+        }
+        recentMqttMessages.set(dedupKey, nowMs);
+        if (recentMqttMessages.size > 200) {
+          const oldestKey = recentMqttMessages.keys().next().value;
+          recentMqttMessages.delete(oldestKey);
+        }
+
         console.log(`⚡ [MQTT MESSAGE] Received on "${topic}" (${rawString.length} bytes)`);
 
         // Extract machine name from topic
