@@ -4,6 +4,7 @@ import { useMachineConfig } from "../../contexts/machineConfigContext";
 import { ALL_TELEMETRY_ADDRESSES, DEFAULT_ALL_ADDRESS_KEYS } from "../../constants/telemetryAddresses";
 import { subscribeToMachine } from "../../services/socket";
 import api from "../../services/api";
+import { MachineLogsModal } from "../common/MachineLogsModal";
 
 const formatTS = (ts) => {
   if (!ts) return "-";
@@ -29,6 +30,7 @@ const MachineTelemetryCard = ({
   latestRecord,
   selectedAddresses = DEFAULT_ALL_ADDRESS_KEYS,
   customLabels = {},
+  onOpenLogs,
 }) => {
   const { allTelemetryAddresses = ALL_TELEMETRY_ADDRESSES } = useMachineConfig();
 
@@ -230,13 +232,27 @@ const MachineTelemetryCard = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-xs text-slate-500 bg-slate-50 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md sm:rounded-xl border border-slate-200/60 shrink-0">
-          <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <span className="font-medium whitespace-nowrap">
-            {latestRecord ? formatTS(latestRecord.ts) : "No data"}
-          </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-xs text-slate-500 bg-slate-50 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md sm:rounded-xl border border-slate-200/60 shrink-0">
+            <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span className="font-medium whitespace-nowrap">
+              {latestRecord ? formatTS(latestRecord.ts) : "No data"}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onOpenLogs?.()}
+            className="flex items-center gap-1 text-[10px] sm:text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md sm:rounded-xl border border-emerald-200 transition-colors cursor-pointer shrink-0"
+            title={`View saved history logs & export CSV for ${machine}`}
+          >
+            <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            <span>Logs</span>
+          </button>
         </div>
       </div>
 
@@ -1014,6 +1030,7 @@ export const Iot_chiller = ({ searchQuery = "" }) => {
 
   const [machineKeys, setMachineKeys] = useState([]);
   const [allMachineData, setAllMachineData] = useState({});
+  const [logsModalTarget, setLogsModalTarget] = useState(null);
 
   // 🔹 Fetch machine keys & initial snapshots from Custom Backend
   useEffect(() => {
@@ -1221,11 +1238,26 @@ export const Iot_chiller = ({ searchQuery = "" }) => {
                 latestRecord={latestRecord}
                 selectedAddresses={selectedAddresses}
                 customLabels={customLabels}
+                onOpenLogs={() =>
+                  setLogsModalTarget({
+                    machineId: machine,
+                    machineName: locationName,
+                    customLabels,
+                  })
+                }
               />
             );
           })}
         </div>
       )}
+
+      <MachineLogsModal
+        isOpen={Boolean(logsModalTarget)}
+        machineId={logsModalTarget?.machineId}
+        machineName={logsModalTarget?.machineName}
+        customLabels={logsModalTarget?.customLabels || {}}
+        onClose={() => setLogsModalTarget(null)}
+      />
     </div>
   );
 };

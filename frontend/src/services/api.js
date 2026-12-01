@@ -149,6 +149,31 @@ export const api = {
     if (to) params.append('to', to);
     return `${BACKEND_URL}/api/machines/${machineId}/logs/export?${params.toString()}`;
   },
+
+  downloadLogsCsv: async (machineId, from, to) => {
+    const token = getAuthToken();
+    const params = new URLSearchParams();
+    if (from) params.append('from', from);
+    if (to) params.append('to', to);
+    const url = `${BACKEND_URL}/api/machines/${machineId}/logs/export?${params.toString()}`;
+    const res = await fetch(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(text || `Export failed (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `${machineId}_logs_${Date.now()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(blobUrl);
+    return { success: true };
+  },
 };
 
 export default api;
