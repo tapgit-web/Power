@@ -4,6 +4,8 @@ const { processTelemetryPacket } = require('../controllers/telemetryController')
 let mqttClient = null;
 
 const MQTT_BROKER_URL = process.env.MQTT_BROKER_URL || 'mqtt://broker.emqx.io:1883';
+const MQTT_USERNAME = process.env.MQTT_USERNAME || '';
+const MQTT_PASSWORD = process.env.MQTT_PASSWORD || '';
 
 // Topics to listen to from industrial IoT gateways
 const DEFAULT_TOPICS = [
@@ -21,14 +23,18 @@ const initializeMqtt = () => {
   try {
     console.log(`🔌 [MQTT] Connecting to broker: ${MQTT_BROKER_URL}...`);
 
-    mqttClient = mqtt.connect(MQTT_BROKER_URL, {
+    const connectOptions = {
       clientId: `power_backend_${Math.random().toString(16).slice(2, 10)}`,
       protocolVersion: 4, // Enforces MQTT Protocol Version 3.1.1
       protocolId: 'MQTT',
       clean: true,
       connectTimeout: 10000,
       reconnectPeriod: 5000,
-    });
+    };
+    if (MQTT_USERNAME) connectOptions.username = MQTT_USERNAME;
+    if (MQTT_PASSWORD) connectOptions.password = MQTT_PASSWORD;
+
+    mqttClient = mqtt.connect(MQTT_BROKER_URL, connectOptions);
 
     mqttClient.on('connect', () => {
       console.log(`✅ [MQTT] Successfully connected to broker: ${MQTT_BROKER_URL}`);
