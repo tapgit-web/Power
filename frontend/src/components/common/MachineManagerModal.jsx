@@ -16,7 +16,11 @@ export const MachineManagerModal = ({ isOpen, onClose }) => {
     resetCategoryToDefault,
     allTelemetryAddresses = ALL_TELEMETRY_ADDRESSES,
     addCustomRegister,
-    removeCustomRegister
+    removeCustomRegister,
+    globalLoggingEnabled,
+    refreshGlobalSettings,
+    toggleGlobalLogging,
+    toggleMachineLogging
   } = useMachineConfig();
 
   const [activeCategory, setActiveCategory] = useState('power_meters');
@@ -62,6 +66,13 @@ export const MachineManagerModal = ({ isOpen, onClose }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  // Fetch latest global logging settings when modal opens
+  useEffect(() => {
+    if (isOpen && isAdmin && refreshGlobalSettings) {
+      refreshGlobalSettings();
+    }
+  }, [isOpen, isAdmin, refreshGlobalSettings]);
+
   // Clear feedback after 4 seconds
   useEffect(() => {
     if (feedback.message) {
@@ -72,7 +83,7 @@ export const MachineManagerModal = ({ isOpen, onClose }) => {
 
   if (!isOpen || !userLoggedIn) return null;
 
-  const currentCategoryData = machinesConfig[activeCategory] || { allowed: [], names: {}, addresses: {}, customLabels: {} };
+  const currentCategoryData = machinesConfig[activeCategory] || { allowed: [], names: {}, addresses: {}, customLabels: {}, logging: {} };
   const rawAllowed = currentCategoryData.allowed || [];
   const allowedList = isAdmin
     ? rawAllowed
@@ -82,8 +93,9 @@ export const MachineManagerModal = ({ isOpen, onClose }) => {
   const namesMap = currentCategoryData.names || {};
   const addressesMap = currentCategoryData.addresses || {};
   const customLabelsMap = currentCategoryData.customLabels || {};
+  const loggingMap = currentCategoryData.logging || {};
 
-  const formatMachineCode = (num) => `MC_${String(num).padStart(3, '0')}`;
+  const formatMachineCode = (num) => (/^\d+$/.test(String(num)) ? `MC_${String(num).padStart(3, '0')}` : String(num));
 
   const handleOpenAddressConfig = (num) => {
     setConfiguringNumber(num);
@@ -320,12 +332,43 @@ export const MachineManagerModal = ({ isOpen, onClose }) => {
     try {
       const res = await syncDefaultsToCloud();
       if (res.success) {
-        setFeedback({ type: 'success', message: 'All machine configurations saved to Firebase Cloud!' });
+        setFeedback({ type: 'success', message: 'All machine configurations synced with backend!' });
       } else {
         setFeedback({ type: 'error', message: res.error || 'Failed to sync to cloud.' });
       }
     } catch (err) {
       setFeedback({ type: 'error', message: err.message });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleToggleGlobalLogging = async () => {
+    setIsSubmitting(true);
+    try {
+      const nextState = !globalLoggingEnabled;
+      await toggleGlobalLogging(nextState);
+      setFeedback({
+        type: 'success',
+        message: `Global history logging is now ${nextState ? 'ENABLED' : 'DISABLED'}.`
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message || 'Failed to toggle global logging.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleUpdateMachineLogging = async (num, isLoggingEnabled, loggingIntervalSec) => {
+    setIsSubmitting(true);
+    try {
+      const res = await toggleMachineLogging(num, isLoggingEnabled, loggingIntervalSec);
+      setFeedback({
+        type: 'success',
+        message: res.data?.message || `Updated logging for ${formatMachineCode(num)}.`
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message || 'Failed to update machine logging.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -441,6 +484,42 @@ export const MachineManagerModal = ({ isOpen, onClose }) => {
 
         {/* Modal Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
+          {/* Global Historical Logging Control (Admin Only) */}
+          {isAdmin && (
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full ${globalLoggingEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Global History Logging (PUSH to Database)
+                  </h3>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                    globalLoggingEnabled
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}>
+                    {globalLoggingEnabled ? 'Active' : 'Paused'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Master switch for saving time-series history in MongoDB (<code className="text-[11px]">telemetrylogs</code>). Both Global Logging and per-machine logging must be ON.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleGlobalLogging}
+                disabled={isSubmitting}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer shrink-0 ${
+                  globalLoggingEnabled
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-white hover:bg-emerald-50 text-slate-700 border border-slate-300'
+                }`}
+              >
+                {globalLoggingEnabled ? '✓ Global Logging: ON' : 'Enable Global Logging'}
+              </button>
+            </div>
+          )}
+
           {/* Add New Machine Card (Admin Only) */}
           {isAdmin && (
             <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-emerald-50/50 via-green-50/20 to-white border border-emerald-100 shadow-sm">
@@ -645,6 +724,57 @@ export const MachineManagerModal = ({ isOpen, onClose }) => {
                           <span>{(addressesMap[String(num)] || DEFAULT_ALL_ADDRESS_KEYS).length} / {allTelemetryAddresses.length} Addresses</span>
                         </button>
                       </div>
+
+                      {/* History Logging Toggle & Interval (Admin Only) */}
+                      {isAdmin && (() => {
+                        const logCfg = loggingMap[String(num)] || { isLoggingEnabled: false, loggingIntervalSec: 60 };
+                        const isLogOn = Boolean(logCfg.isLoggingEnabled);
+                        const intervalVal = logCfg.loggingIntervalSec || 60;
+                        const intervalOptions = [5, 10, 30, 60, 120, 300, 600, 900];
+                        if (!intervalOptions.includes(intervalVal)) {
+                          intervalOptions.push(intervalVal);
+                          intervalOptions.sort((a, b) => a - b);
+                        }
+                        return (
+                          <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
+                            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+                              History Log:
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={intervalVal}
+                                disabled={isSubmitting}
+                                onChange={(e) => handleUpdateMachineLogging(num, isLogOn, Number(e.target.value))}
+                                className="px-1.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-50 border border-gray-200 text-gray-700 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                                title="Logging interval in seconds"
+                              >
+                                {intervalOptions.map((sec) => (
+                                  <option key={sec} value={sec}>
+                                    {sec >= 60 ? `${sec / 60}m` : `${sec}s`}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => handleUpdateMachineLogging(num, !isLogOn, intervalVal)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border disabled:opacity-50 ${
+                                  isLogOn
+                                    ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                                    : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
+                                }`}
+                                title={
+                                  globalLoggingEnabled
+                                    ? 'Toggle historical database logging for this machine'
+                                    : 'Enable Global History Logging above as well to record logs'
+                                }
+                              >
+                                {isLogOn ? 'ON' : 'OFF'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })}

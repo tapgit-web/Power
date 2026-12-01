@@ -19,6 +19,9 @@ export const DEFAULT_MACHINES_CONFIG = {
     },
     customLabels: {
       "1": {}
+    },
+    logging: {
+      "1": { isLoggingEnabled: false, loggingIntervalSec: 60 }
     }
   }
 };
@@ -47,6 +50,7 @@ export const MachineConfigProvider = ({ children }) => {
   const [allUsers, setAllUsers] = useState({});
   const [isSyncedWithCloud, setIsSyncedWithCloud] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [globalLoggingEnabled, setGlobalLoggingEnabled] = useState(false);
 
   // Fetch users from Custom Backend (Admin only)
   const refreshUsers = useCallback(async () => {
@@ -78,6 +82,23 @@ export const MachineConfigProvider = ({ children }) => {
     refreshUsers();
   }, [refreshUsers]);
 
+  // Fetch global system logging settings (Admin only)
+  const refreshGlobalSettings = useCallback(async () => {
+    if (!isAdmin || !userLoggedIn) return;
+    try {
+      const res = await api.getSystemSettings();
+      if (res.success && res.data?.settings) {
+        setGlobalLoggingEnabled(Boolean(res.data.settings.globalLoggingEnabled));
+      }
+    } catch (err) {
+      console.warn('Could not fetch system settings:', err.message);
+    }
+  }, [isAdmin, userLoggedIn]);
+
+  useEffect(() => {
+    refreshGlobalSettings();
+  }, [refreshGlobalSettings]);
+
   // Fetch machines from Custom Backend (MongoDB Atlas)
   const refreshMachines = useCallback(async () => {
     if (!userLoggedIn) {
@@ -88,7 +109,16 @@ export const MachineConfigProvider = ({ children }) => {
       const res = await api.listMachines();
       if (res.success && Array.isArray(res.data?.machines)) {
         const backendMachines = res.data.machines;
-        const newConfig = { ...DEFAULT_MACHINES_CONFIG };
+        const newConfig = {
+          power_meters: {
+            label: DEFAULT_MACHINES_CONFIG.power_meters.label,
+            allowed: [...DEFAULT_MACHINES_CONFIG.power_meters.allowed],
+            names: { ...DEFAULT_MACHINES_CONFIG.power_meters.names },
+            addresses: { ...DEFAULT_MACHINES_CONFIG.power_meters.addresses },
+            customLabels: { ...DEFAULT_MACHINES_CONFIG.power_meters.customLabels },
+            logging: { ...DEFAULT_MACHINES_CONFIG.power_meters.logging },
+          },
+        };
 
         backendMachines.forEach((m) => {
           const cat = m.category || 'power_meters';
@@ -99,6 +129,7 @@ export const MachineConfigProvider = ({ children }) => {
               names: {},
               addresses: {},
               customLabels: {},
+              logging: {},
             };
           }
 
@@ -109,6 +140,10 @@ export const MachineConfigProvider = ({ children }) => {
           newConfig[cat].names[mKey] = m.displayName || mKey;
           newConfig[cat].addresses[mKey] = DEFAULT_ALL_ADDRESS_KEYS;
           newConfig[cat].customLabels[mKey] = m.customLabels || {};
+          newConfig[cat].logging[mKey] = {
+            isLoggingEnabled: Boolean(m.isLoggingEnabled),
+            loggingIntervalSec: m.loggingIntervalSec || 60,
+          };
         });
 
         setMachinesConfig(newConfig);
@@ -200,6 +235,31 @@ export const MachineConfigProvider = ({ children }) => {
 
     await refreshMachines();
     return { success: true };
+  };
+
+  // Toggle global history logging setting (Admin only)
+  const toggleGlobalLogging = async (enabled) => {
+    const res = await api.updateSystemSettings({ globalLoggingEnabled: Boolean(enabled) });
+    if (!res.success) {
+      throw new Error(res.error || 'Failed to update global logging setting');
+    }
+    setGlobalLoggingEnabled(Boolean(res.data?.settings?.globalLoggingEnabled ?? enabled));
+    return { success: true, globalLoggingEnabled: Boolean(enabled) };
+  };
+
+  // Toggle per-machine history logging & interval (Admin only)
+  const toggleMachineLogging = async (machineId, isLoggingEnabled, loggingIntervalSec = 60) => {
+    const machineIdStr = String(machineId).trim();
+    const res = await api.toggleMachineLogging(
+      machineIdStr,
+      Boolean(isLoggingEnabled),
+      Math.max(5, Number(loggingIntervalSec) || 60)
+    );
+    if (!res.success) {
+      throw new Error(res.error || 'Failed to update machine logging status');
+    }
+    await refreshMachines();
+    return { success: true, data: res.data };
   };
 
   // Remove a machine from custom backend
@@ -372,6 +432,7 @@ export const MachineConfigProvider = ({ children }) => {
     allUsers,
     isSyncedWithCloud,
     isLoading,
+    globalLoggingEnabled,
     addMachine,
     updateMachineName,
     updateMachineAddresses,
@@ -384,6 +445,9 @@ export const MachineConfigProvider = ({ children }) => {
     saveUserPermissions,
     deleteUserPermissions,
     refreshMachines,
+    refreshGlobalSettings,
+    toggleGlobalLogging,
+    toggleMachineLogging,
   };
 
   return (
