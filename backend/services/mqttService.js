@@ -10,7 +10,6 @@ const DEFAULT_TOPICS = [
   'dark/read',
   'dark/#',
   '+/read',
-  'power/#',
   'TAP001/#',
   'TAP002/#',
   'TAP003/#',
@@ -78,6 +77,21 @@ const initializeMqtt = () => {
           parsedBody = JSON.parse(rawString);
         } catch (e) {
           parsedBody = rawString;
+        }
+
+        // Ignore unrelated public payloads on wildcard +/read from non-gateway clients
+        const isKnownTopic =
+          topic.startsWith('dark/') ||
+          topic.startsWith('TAP') ||
+          topic.startsWith('MC_') ||
+          topic.startsWith('4423A77ED7EF3E57B57F1CD28C6E0122/');
+        const looksLikePlcGateway =
+          rawString.includes('plc_device') ||
+          rawString.includes('"KWH"') ||
+          rawString.includes('"bottle_count"');
+        if (!isKnownTopic && !looksLikePlcGateway) {
+          console.log(`⏭️ [MQTT] Ignored non-gateway public message on "${topic}"`);
+          return;
         }
 
         const result = await processTelemetryPacket(parsedBody, fallbackMachine);

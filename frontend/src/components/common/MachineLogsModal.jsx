@@ -1,5 +1,21 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../../services/api';
+import { useMachineConfig } from '../../contexts/machineConfigContext';
+import { ALL_TELEMETRY_ADDRESSES } from '../../constants/telemetryAddresses';
+
+const CARD_REGISTER_LABELS = {
+  KWH: 'Active Energy',
+  Frequency: 'Grid Frequency',
+  R: 'Phase R',
+  Y: 'Phase Y',
+  B: 'Phase B',
+  RY: 'Line R-Y',
+  YB: 'Line Y-B',
+  BR: 'Line B-R',
+  I1: 'Phase R (I1)',
+  I2: 'Phase Y (I2)',
+  I3: 'Phase B (I3)',
+};
 
 const formatLogDate = (ts) => {
   if (!ts) return '-';
@@ -25,8 +41,10 @@ export const MachineLogsModal = ({
   machineId,
   machineName,
   customLabels = {},
+  selectedAddresses = [],
   onClose,
 }) => {
+  const { allTelemetryAddresses = ALL_TELEMETRY_ADDRESSES } = useMachineConfig();
   const [logs, setLogs] = useState([]);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -74,18 +92,30 @@ export const MachineLogsModal = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const regMetaMap = useMemo(() => {
+    const map = {};
+    allTelemetryAddresses.forEach((a) => {
+      if (a && a.key) map[a.key] = a;
+    });
+    return map;
+  }, [allTelemetryAddresses]);
+
   const registerColumns = useMemo(() => {
-    const preferredOrder = ['KWH', 'Frequency', 'R', 'Y', 'B', 'RY', 'YB', 'BR', 'I1', 'I2', 'I3', 'W', 'PF', 'KVA', 'KVAR'];
+    const preferredOrder = [
+      'KWH', 'Frequency', 'R', 'Y', 'B', 'RY', 'YB', 'BR', 'I1', 'I2', 'I3', 'W', 'PF', 'KVA', 'KVAR',
+      ...selectedAddresses,
+    ];
     const found = new Set();
     logs.forEach((log) => {
       if (log.values && typeof log.values === 'object') {
         Object.keys(log.values).forEach((k) => found.add(k));
       }
     });
-    const ordered = preferredOrder.filter((k) => found.has(k));
-    const others = Array.from(found).filter((k) => !preferredOrder.includes(k)).sort();
+    const uniquePreferred = Array.from(new Set(preferredOrder));
+    const ordered = uniquePreferred.filter((k) => found.has(k));
+    const others = Array.from(found).filter((k) => !uniquePreferred.includes(k)).sort();
     return [...ordered, ...others];
-  }, [logs]);
+  }, [logs, selectedAddresses]);
 
   if (!isOpen || !machineId) return null;
 
@@ -285,22 +315,38 @@ export const MachineLogsModal = ({
                     <th className="px-3 py-2.5 text-left font-bold text-slate-700 uppercase tracking-wider whitespace-nowrap border-r border-slate-200">
                       Timestamp
                     </th>
-                    {registerColumns.map((colKey) => (
-                      <th
-                        key={colKey}
-                        className="px-3 py-2.5 text-right font-bold text-slate-700 whitespace-nowrap"
-                        title={customLabels[colKey] || colKey}
-                      >
-                        <div className="flex flex-col items-end">
-                          <span className="font-mono text-[11px] text-emerald-800">{colKey}</span>
-                          {customLabels[colKey] && customLabels[colKey] !== colKey && (
-                            <span className="text-[9px] font-medium text-slate-500 truncate max-w-[90px]">
-                              {customLabels[colKey]}
+                    {registerColumns.map((colKey) => {
+                      const meta = regMetaMap[colKey];
+                      const regName =
+                        (customLabels[colKey] && customLabels[colKey].trim()) ||
+                        CARD_REGISTER_LABELS[colKey] ||
+                        meta?.name ||
+                        colKey;
+                      const unit = meta?.unit ? ` (${meta.unit})` : '';
+                      return (
+                        <th
+                          key={colKey}
+                          className="px-3 py-2.5 text-right font-bold text-slate-700 whitespace-nowrap"
+                          title={`${regName}${unit} [${colKey}]`}
+                        >
+                          <div className="flex flex-col items-end gap-0.5">
+                            <span className="text-[11px] font-bold text-slate-800">
+                              {regName}
                             </span>
-                          )}
-                        </div>
-                      </th>
-                    ))}
+                            <div className="flex items-center gap-1">
+                              <span className={`px-1.5 py-0.2 rounded font-mono font-bold text-[9px] border ${meta?.badgeColor || 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                                {colKey}
+                              </span>
+                              {meta?.unit && (
+                                <span className="text-[9px] font-semibold text-slate-400">
+                                  {meta.unit}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-slate-100">

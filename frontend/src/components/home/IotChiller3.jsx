@@ -1243,6 +1243,7 @@ export const Iot_chiller = ({ searchQuery = "" }) => {
                     machineId: machine,
                     machineName: locationName,
                     customLabels,
+                    selectedAddresses,
                   })
                 }
               />
@@ -1256,6 +1257,7 @@ export const Iot_chiller = ({ searchQuery = "" }) => {
         machineId={logsModalTarget?.machineId}
         machineName={logsModalTarget?.machineName}
         customLabels={logsModalTarget?.customLabels || {}}
+        selectedAddresses={logsModalTarget?.selectedAddresses || []}
         onClose={() => setLogsModalTarget(null)}
       />
     </div>
