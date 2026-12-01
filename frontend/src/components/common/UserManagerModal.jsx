@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useMachineConfig } from '../../contexts/machineConfigContext';
 import { adminCreateUser } from '../../services/auth';
 import { ADMIN_EMAILS } from '../../constants/admins';
@@ -8,7 +8,8 @@ export const UserManagerModal = ({ isOpen, onClose }) => {
     allUsers,
     getCategoryConfig,
     saveUserPermissions,
-    deleteUserPermissions
+    deleteUserPermissions,
+    refreshUsers,
   } = useMachineConfig();
 
   const { allAllowedNumbers = [], machineNames = {} } = getCategoryConfig('power_meters');
@@ -30,6 +31,12 @@ export const UserManagerModal = ({ isOpen, onClose }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
+
+  useEffect(() => {
+    if (isOpen && refreshUsers) {
+      refreshUsers();
+    }
+  }, [isOpen, refreshUsers]);
 
   if (!isOpen) return null;
 
@@ -143,17 +150,15 @@ export const UserManagerModal = ({ isOpen, onClose }) => {
 
     setIsSubmitting(true);
     try {
-      // 1. Create user in Custom Backend without signing out current admin
-      const assigned = newAllMachines || newRole === 'admin' ? allAllowedNumbers : newSelectedMachines;
-      await adminCreateUser(cleanEmail, cleanPass, newRole, assigned);
+      // Create user in Custom Backend (with role, allMachines, and assignedMachines) in a single call
+      const isAll = Boolean(newAllMachines || newRole === 'admin');
+      const assigned = isAll ? [] : newSelectedMachines;
+      await adminCreateUser(cleanEmail, cleanPass, newRole, assigned, isAll);
 
-      // 2. Save role and machine assignment in context & database
-      await saveUserPermissions({
-        email: cleanEmail,
-        role: newRole,
-        allMachines: newAllMachines || newRole === 'admin',
-        assignedMachines: assigned,
-      });
+      // Refresh user directory from backend immediately
+      if (refreshUsers) {
+        await refreshUsers();
+      }
 
       setFeedback({
         type: 'success',

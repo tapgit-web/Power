@@ -44,13 +44,13 @@ export const doSignOut = async () => {
 /**
  * Create a new user from Admin panel without changing current admin session
  */
-export const adminCreateUser = async (email, password, role = 'user', assignedMachines = []) => {
+export const adminCreateUser = async (email, password, role = 'user', assignedMachines = [], allMachines = false) => {
   const res = await api.createUser({
     email,
     password,
     role,
     assignedMachines,
-    allMachines: role === 'admin',
+    allMachines: Boolean(allMachines || role === 'admin'),
   });
 
   if (res.success && res.data?.user) {

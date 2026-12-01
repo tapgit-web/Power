@@ -464,6 +464,7 @@ export const MachineConfigProvider = ({ children }) => {
     removeCustomRegister,
     saveUserPermissions,
     deleteUserPermissions,
+    refreshUsers,
     refreshMachines,
     refreshGlobalSettings,
     toggleGlobalLogging,
