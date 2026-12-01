@@ -112,6 +112,26 @@ export const api = {
       body: JSON.stringify({ customLabels }),
     }),
 
+  // Alert Threshold Rules & Notifications
+  updateAlertRules: async (machineId, alertRules) =>
+    request(`/api/machines/${machineId}/alerts`, {
+      method: 'PUT',
+      body: JSON.stringify({ alertRules }),
+    }),
+
+  getRecentAlerts: async (limit = 100) =>
+    request(`/api/machines/alerts/recent?limit=${limit}`),
+
+  acknowledgeAlert: async (alertId) =>
+    request(`/api/machines/alerts/${alertId}/ack`, {
+      method: 'PUT',
+    }),
+
+  acknowledgeAllAlerts: async () =>
+    request('/api/machines/alerts/ack-all', {
+      method: 'PUT',
+    }),
+
   // Logging Controls
   toggleMachineLogging: async (machineId, isLoggingEnabled, loggingIntervalSec) =>
     request(`/api/machines/${machineId}/logging`, {

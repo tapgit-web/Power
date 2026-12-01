@@ -1,9 +1,10 @@
 const mongoose = require('mongoose');
 const Machine = require('../models/Machine');
 const TelemetryLog = require('../models/TelemetryLog');
+const AlertLog = require('../models/AlertLog');
 const CommandWrite = require('../models/CommandWrite');
 const SystemSettings = require('../models/SystemSettings');
-const { broadcastTelemetry, broadcastModbusCommand } = require('../sockets/socketManager');
+const { broadcastTelemetry, broadcastModbusCommand, broadcastAlert } = require('../sockets/socketManager');
 const { canAccessMachine } = require('../middleware/auth');
 const { ROLES } = require('../config/constants');
 
@@ -183,6 +184,55 @@ const processTelemetryPacket = async (rawBody, fallbackMachineId = '') => {
         });
         machine.lastLoggedAt = new Date(now);
         logged = true;
+      }
+    }
+
+    // 4. Evaluate Per-Address Threshold Alert Rules
+    if (machine.alertRules && machine.alertRules.size > 0) {
+      const now = Date.now();
+      for (const [regKey, rule] of machine.alertRules.entries()) {
+        if (!rule || !rule.enabled) continue;
+        const rawVal = values[regKey];
+        if (rawVal === undefined || rawVal === null || rawVal === '') continue;
+        const numVal = Number(rawVal);
+        if (Number.isNaN(numVal)) continue;
+
+        let condition = null;
+        let threshold = null;
+        if (rule.max !== null && rule.max !== undefined && numVal > Number(rule.max)) {
+          condition = 'HIGH';
+          threshold = Number(rule.max);
+        } else if (rule.min !== null && rule.min !== undefined && numVal < Number(rule.min)) {
+          condition = 'LOW';
+          threshold = Number(rule.min);
+        }
+
+        if (condition) {
+          const lastTrig = rule.lastTriggeredAt ? new Date(rule.lastTriggeredAt).getTime() : 0;
+          const cooldownMs = Math.max(5, Number(rule.cooldownSec) || 60) * 1000;
+          if (now - lastTrig >= cooldownMs) {
+            const customLabel = machine.customLabels?.get?.(regKey) || regKey;
+            const opSymbol = condition === 'HIGH' ? '>' : '<';
+            const message = `${machine.displayName || machineId}: ${customLabel} (${regKey}) is ${numVal.toFixed(2)} (${opSymbol} ${threshold})`;
+
+            const alertDoc = await AlertLog.create({
+              machineId,
+              deviceId: deviceId || machine.deviceId,
+              registerKey: regKey,
+              registerLabel: customLabel,
+              value: numVal,
+              condition,
+              threshold,
+              message,
+              timestamp: new Date(now),
+            });
+
+            rule.lastTriggeredAt = new Date(now);
+            machine.alertRules.set(regKey, rule);
+            broadcastAlert(machineId, alertDoc.toObject());
+            console.warn(`🚨 [ALERT] ${message}`);
+          }
+        }
       }
     }
 

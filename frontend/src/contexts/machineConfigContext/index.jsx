@@ -22,6 +22,9 @@ export const DEFAULT_MACHINES_CONFIG = {
     },
     logging: {
       "1": { isLoggingEnabled: false, loggingIntervalSec: 60 }
+    },
+    alertRules: {
+      "1": {}
     }
   }
 };
@@ -117,6 +120,7 @@ export const MachineConfigProvider = ({ children }) => {
             addresses: { ...DEFAULT_MACHINES_CONFIG.power_meters.addresses },
             customLabels: { ...DEFAULT_MACHINES_CONFIG.power_meters.customLabels },
             logging: { ...DEFAULT_MACHINES_CONFIG.power_meters.logging },
+            alertRules: { ...DEFAULT_MACHINES_CONFIG.power_meters.alertRules },
           },
         };
 
@@ -130,6 +134,7 @@ export const MachineConfigProvider = ({ children }) => {
               addresses: {},
               customLabels: {},
               logging: {},
+              alertRules: {},
             };
           }
 
@@ -144,6 +149,7 @@ export const MachineConfigProvider = ({ children }) => {
             isLoggingEnabled: Boolean(m.isLoggingEnabled),
             loggingIntervalSec: m.loggingIntervalSec || 60,
           };
+          newConfig[cat].alertRules[mKey] = m.alertRules || {};
         });
 
         setMachinesConfig(newConfig);
@@ -257,6 +263,17 @@ export const MachineConfigProvider = ({ children }) => {
     );
     if (!res.success) {
       throw new Error(res.error || 'Failed to update machine logging status');
+    }
+    await refreshMachines();
+    return { success: true, data: res.data };
+  };
+
+  // Update per-address alert threshold rules for a machine
+  const updateMachineAlertRules = async (machineId, alertRules) => {
+    const machineIdStr = String(machineId).trim();
+    const res = await api.updateAlertRules(machineIdStr, alertRules);
+    if (!res.success) {
+      throw new Error(res.error || 'Failed to save alert rules');
     }
     await refreshMachines();
     return { success: true, data: res.data };
@@ -385,10 +402,11 @@ export const MachineConfigProvider = ({ children }) => {
 
   // Fast getter for consumption by dashboard components
   const getCategoryConfig = (categoryKey = 'power_meters') => {
-    // Collect all machines, names, addresses, and customLabels across all categories
+    // Collect all machines, names, addresses, customLabels, and alertRules across all categories
     const allNames = {};
     const allAddresses = {};
     const allCustomLabels = {};
+    const allAlertRules = {};
     const allAllowed = [];
 
     Object.values(machinesConfig || {}).forEach((c) => {
@@ -401,6 +419,7 @@ export const MachineConfigProvider = ({ children }) => {
         Object.assign(allNames, c.names || {});
         Object.assign(allAddresses, c.addresses || {});
         Object.assign(allCustomLabels, c.customLabels || {});
+        Object.assign(allAlertRules, c.alertRules || {});
       }
     });
 
@@ -418,6 +437,7 @@ export const MachineConfigProvider = ({ children }) => {
       machineNames: allNames,
       machineAddresses: allAddresses,
       machineCustomLabels: allCustomLabels,
+      machineAlertRules: allAlertRules,
       label: categoryKey,
       allTelemetryAddresses,
       allAddressKeys
@@ -448,6 +468,7 @@ export const MachineConfigProvider = ({ children }) => {
     refreshGlobalSettings,
     toggleGlobalLogging,
     toggleMachineLogging,
+    updateMachineAlertRules,
   };
 
   return (

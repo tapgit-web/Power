@@ -10,6 +10,10 @@ const {
   toggleMachineLogging,
   getSystemSettings,
   updateSystemSettings,
+  updateAlertRules,
+  getRecentAlerts,
+  acknowledgeAlert,
+  acknowledgeAllAlerts,
 } = require('../controllers/machineController');
 const {
   requireAuth,
@@ -20,6 +24,11 @@ const {
 // Protected routes (require valid JWT)
 router.use(requireAuth);
 
+// Alert notifications history & acknowledgements (must stay above /:machineId)
+router.get('/alerts/recent', getRecentAlerts);
+router.put('/alerts/ack-all', acknowledgeAllAlerts);
+router.put('/alerts/:alertId/ack', acknowledgeAlert);
+
 // Machine listing and single view
 router.get('/', listMachines);
 router.get('/:machineId', getMachine);
@@ -29,8 +38,9 @@ router.post('/', requireAdmin, createMachine);
 router.put('/:machineId', requireAdmin, updateMachine);
 router.delete('/:machineId', requireAdmin, deleteMachine);
 
-// Edit register labels (Admin or user_editor for assigned machine)
+// Edit register labels & alert threshold rules (Admin or user_editor for assigned machine)
 router.put('/:machineId/labels', requireEditorOrAdmin, updateCustomLabels);
+router.put('/:machineId/alerts', requireEditorOrAdmin, updateAlertRules);
 
 // Logging controls (Admin only)
 router.put('/:machineId/logging', requireAdmin, toggleMachineLogging);

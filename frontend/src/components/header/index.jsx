@@ -1,15 +1,77 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/authContext'
 import { doSignOut } from '../../services/auth'
+import api from '../../services/api'
+import { subscribeToAlerts } from '../../services/socket'
 import { MachineManagerModal } from '../common/MachineManagerModal'
 import { UserManagerModal } from '../common/UserManagerModal'
+import { AlertCenterModal } from '../common/AlertCenterModal'
 
 const Header = () => {
     const navigate = useNavigate()
     const { userLoggedIn, currentUser, isAdmin, canEditRegisterNames } = useAuth()
     const [isMachineModalOpen, setIsMachineModalOpen] = useState(false)
     const [isUserModalOpen, setIsUserModalOpen] = useState(false)
+    const [isAlertModalOpen, setIsAlertModalOpen] = useState(false)
+    const [alerts, setAlerts] = useState([])
+    const [unreadCount, setUnreadCount] = useState(0)
+    const [liveToast, setLiveToast] = useState(null)
+
+    const refreshAlerts = useCallback(async () => {
+        if (!userLoggedIn) return
+        const res = await api.getRecentAlerts(100)
+        if (res.success) {
+            setAlerts(Array.isArray(res.data?.alerts) ? res.data.alerts : [])
+            setUnreadCount(Number(res.data?.unreadCount) || 0)
+        }
+    }, [userLoggedIn])
+
+    useEffect(() => {
+        if (!userLoggedIn) {
+            setAlerts([])
+            setUnreadCount(0)
+            return
+        }
+        refreshAlerts()
+        const unsubscribe = subscribeToAlerts((newAlert) => {
+            setAlerts((prev) => [newAlert, ...prev].slice(0, 100))
+            setUnreadCount((c) => c + 1)
+            setLiveToast(newAlert)
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                try {
+                    new Notification(`🚨 ${newAlert.machineId} Alert`, {
+                        body: newAlert.message,
+                    })
+                } catch {}
+            }
+        })
+        return () => unsubscribe()
+    }, [userLoggedIn, refreshAlerts])
+
+    useEffect(() => {
+        if (!liveToast) return
+        const timer = setTimeout(() => setLiveToast(null), 8000)
+        return () => clearTimeout(timer)
+    }, [liveToast])
+
+    const handleAckAlert = async (alertId) => {
+        const res = await api.acknowledgeAlert(alertId)
+        if (res.success) {
+            setAlerts((prev) =>
+                prev.map((a) => (a._id === alertId ? { ...a, acknowledged: true, acknowledgedBy: currentUser?.email } : a))
+            )
+            setUnreadCount((c) => Math.max(0, c - 1))
+        }
+    }
+
+    const handleAckAllAlerts = async () => {
+        const res = await api.acknowledgeAllAlerts()
+        if (res.success) {
+            setAlerts((prev) => prev.map((a) => ({ ...a, acknowledged: true, acknowledgedBy: currentUser?.email })))
+            setUnreadCount(0)
+        }
+    }
 
     // Avoid rendering nav until login state is determined
     if (userLoggedIn === null) {
@@ -49,6 +111,26 @@ const Header = () => {
                                     {currentUser?.email || 'User'}
                                 </span>
                             </div>
+
+                            {/* Notification Bell (Live Alerts) */}
+                            <button
+                                onClick={() => setIsAlertModalOpen(true)}
+                                className={`relative px-2.5 py-1 sm:px-3 sm:py-2 text-xs sm:text-sm font-bold rounded-lg sm:rounded-xl border transition-all duration-300 shadow-sm active:scale-95 flex items-center gap-1 cursor-pointer ${
+                                    unreadCount > 0
+                                        ? 'bg-rose-600 text-white border-rose-400 hover:bg-rose-700'
+                                        : 'bg-white/15 text-white border-white/25 hover:bg-white/25'
+                                }`}
+                                title="View threshold alerts"
+                            >
+                                <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                                </svg>
+                                {unreadCount > 0 && (
+                                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-white text-rose-700">
+                                        {unreadCount > 99 ? '99+' : unreadCount}
+                                    </span>
+                                )}
+                            </button>
 
                             {/* User Access Manager button (Admin only) */}
                             {isAdmin && (
@@ -110,6 +192,34 @@ const Header = () => {
                             isOpen={isUserModalOpen}
                             onClose={() => setIsUserModalOpen(false)}
                         />
+                    )}
+                    <AlertCenterModal
+                        isOpen={isAlertModalOpen}
+                        alerts={alerts}
+                        unreadCount={unreadCount}
+                        onAcknowledge={handleAckAlert}
+                        onAcknowledgeAll={handleAckAllAlerts}
+                        onRefresh={refreshAlerts}
+                        onClose={() => setIsAlertModalOpen(false)}
+                    />
+
+                    {/* Real-time Alert Toast Banner */}
+                    {liveToast && (
+                        <div className="fixed top-16 sm:top-20 right-3 sm:right-6 z-40 max-w-sm bg-rose-700 text-white px-4 py-3 rounded-2xl shadow-2xl border border-rose-400 flex items-start gap-3 animate-fadeIn">
+                            <span className="text-lg leading-none mt-0.5">🚨</span>
+                            <div className="flex-1 min-w-0">
+                                <p className="text-xs font-black uppercase tracking-wider text-rose-200">
+                                    Threshold Alert • {liveToast.machineId}
+                                </p>
+                                <p className="text-xs font-bold mt-0.5">{liveToast.message}</p>
+                            </div>
+                            <button
+                                onClick={() => setLiveToast(null)}
+                                className="text-white/80 hover:text-white text-xs font-bold cursor-pointer"
+                            >
+                                ✕
+                            </button>
+                        </div>
                     )}
                 </>
             )}

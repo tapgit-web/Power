@@ -52,6 +52,20 @@ const machineSchema = new mongoose.Schema(
       of: String, // e.g. { "bottle_count": "Main Bottle Counter", "chiller": "Inlet Temp" }
       default: {},
     },
+    alertRules: {
+      type: Map,
+      of: new mongoose.Schema(
+        {
+          enabled: { type: Boolean, default: false },
+          min: { type: Number, default: null },
+          max: { type: Number, default: null },
+          cooldownSec: { type: Number, default: 60 },
+          lastTriggeredAt: { type: Date, default: null },
+        },
+        { _id: false }
+      ),
+      default: {},
+    },
     latestValues: {
       type: mongoose.Schema.Types.Mixed, // Latest snapshot in database
       default: {},

@@ -5,6 +5,7 @@ const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || 'http://localhost:5000'
 
 let socket = null;
 const listeners = new Map(); // machineId -> Set of callback functions
+const alertListeners = new Set(); // global alert notification callbacks
 
 export const getSocket = () => {
   if (!socket) {
@@ -33,6 +34,11 @@ export const getSocket = () => {
       if (cbs) {
         cbs.forEach((cb) => cb(data));
       }
+    });
+
+    socket.on('alert_triggered', (alertData) => {
+      if (!alertData) return;
+      alertListeners.forEach((cb) => cb(alertData));
     });
 
     socket.on('disconnect', (reason) => {
@@ -78,17 +84,28 @@ export const subscribeToMachine = (machineId, callback) => {
   };
 };
 
+export const subscribeToAlerts = (callback) => {
+  if (typeof callback !== 'function') return () => {};
+  getSocket();
+  alertListeners.add(callback);
+  return () => {
+    alertListeners.delete(callback);
+  };
+};
+
 export const disconnectSocket = () => {
   if (socket) {
     socket.disconnect();
     socket = null;
     listeners.clear();
+    alertListeners.clear();
   }
 };
 
 const socketService = {
   getSocket,
   subscribeToMachine,
+  subscribeToAlerts,
   disconnectSocket,
 };
 

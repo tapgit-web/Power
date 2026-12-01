@@ -1,4 +1,5 @@
 const Machine = require('../models/Machine');
+const AlertLog = require('../models/AlertLog');
 const SystemSettings = require('../models/SystemSettings');
 const { ROLES } = require('../config/constants');
 const { canAccessMachine } = require('../middleware/auth');
@@ -232,6 +233,121 @@ const updateSystemSettings = async (req, res) => {
   }
 };
 
+// Update per-address alert threshold rules for a machine
+// PUT /api/machines/:machineId/alerts
+const updateAlertRules = async (req, res) => {
+  try {
+    const { machineId } = req.params;
+    const { alertRules } = req.body;
+
+    if (!canAccessMachine(req.user, machineId)) {
+      return res.status(403).json({ error: 'Permission denied: Cannot edit alerts for this machine' });
+    }
+
+    const machine = await Machine.findById(machineId);
+    if (!machine) {
+      return res.status(404).json({ error: 'Machine not found' });
+    }
+
+    if (alertRules && typeof alertRules === 'object') {
+      const sanitized = new Map();
+      Object.entries(alertRules).forEach(([key, rule]) => {
+        if (!rule || typeof rule !== 'object') return;
+        const cleanKey = String(key).trim();
+        if (!cleanKey) return;
+        const existing = machine.alertRules?.get?.(cleanKey);
+        const minVal = rule.min !== '' && rule.min !== null && rule.min !== undefined && !Number.isNaN(Number(rule.min))
+          ? Number(rule.min)
+          : null;
+        const maxVal = rule.max !== '' && rule.max !== null && rule.max !== undefined && !Number.isNaN(Number(rule.max))
+          ? Number(rule.max)
+          : null;
+        sanitized.set(cleanKey, {
+          enabled: Boolean(rule.enabled),
+          min: minVal,
+          max: maxVal,
+          cooldownSec: Math.max(5, Number(rule.cooldownSec) || 60),
+          lastTriggeredAt: existing?.lastTriggeredAt || null,
+        });
+      });
+      machine.alertRules = sanitized;
+      await machine.save();
+    }
+
+    return res.status(200).json({
+      message: `Alert rules updated for ${machineId}`,
+      alertRules: machine.alertRules,
+    });
+  } catch (error) {
+    console.error('Update alert rules error:', error);
+    return res.status(500).json({ error: 'Failed to update alert rules' });
+  }
+};
+
+// Get recent triggered alerts accessible to current user
+// GET /api/machines/alerts/recent
+const getRecentAlerts = async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
+    const query = {};
+    if (req.user.role !== ROLES.ADMIN && !req.user.allMachines) {
+      query.machineId = { $in: req.user.assignedMachines || [] };
+    }
+
+    const [alerts, unreadCount] = await Promise.all([
+      AlertLog.find(query).sort({ timestamp: -1 }).limit(limit),
+      AlertLog.countDocuments({ ...query, acknowledged: false }),
+    ]);
+
+    return res.status(200).json({ alerts, unreadCount });
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to fetch alerts' });
+  }
+};
+
+// Acknowledge a single alert
+// PUT /api/machines/alerts/:alertId/ack
+const acknowledgeAlert = async (req, res) => {
+  try {
+    const { alertId } = req.params;
+    const alert = await AlertLog.findById(alertId);
+    if (!alert) {
+      return res.status(404).json({ error: 'Alert not found' });
+    }
+    if (!canAccessMachine(req.user, alert.machineId)) {
+      return res.status(403).json({ error: 'Permission denied for this alert' });
+    }
+    alert.acknowledged = true;
+    alert.acknowledgedBy = req.user.email;
+    alert.acknowledgedAt = new Date();
+    await alert.save();
+    return res.status(200).json({ message: 'Alert acknowledged', alert });
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to acknowledge alert' });
+  }
+};
+
+// Acknowledge all accessible alerts
+// PUT /api/machines/alerts/ack-all
+const acknowledgeAllAlerts = async (req, res) => {
+  try {
+    const query = { acknowledged: false };
+    if (req.user.role !== ROLES.ADMIN && !req.user.allMachines) {
+      query.machineId = { $in: req.user.assignedMachines || [] };
+    }
+    await AlertLog.updateMany(query, {
+      $set: {
+        acknowledged: true,
+        acknowledgedBy: req.user.email,
+        acknowledgedAt: new Date(),
+      },
+    });
+    return res.status(200).json({ message: 'All alerts acknowledged' });
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to acknowledge alerts' });
+  }
+};
+
 module.exports = {
   listMachines,
   getMachine,
@@ -242,4 +358,8 @@ module.exports = {
   toggleMachineLogging,
   getSystemSettings,
   updateSystemSettings,
+  updateAlertRules,
+  getRecentAlerts,
+  acknowledgeAlert,
+  acknowledgeAllAlerts,
 };

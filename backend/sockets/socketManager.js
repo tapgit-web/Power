@@ -128,6 +128,12 @@ const broadcastModbusCommand = (machineId, commandPayload) => {
   ioInstance.to(`machine_${machineId}`).emit('modbus_command', commandPayload);
 };
 
+// Broadcast triggered threshold alert to authorized machine room
+const broadcastAlert = (machineId, alertPayload) => {
+  if (!ioInstance) return;
+  ioInstance.to(`machine_${machineId}`).emit('alert_triggered', alertPayload);
+};
+
 const getLatestCache = (machineId) => {
   return latestTelemetryCache.get(machineId) || null;
 };
@@ -136,5 +142,6 @@ module.exports = {
   initializeSockets,
   broadcastTelemetry,
   broadcastModbusCommand,
+  broadcastAlert,
   getLatestCache,
 };
