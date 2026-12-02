@@ -6,6 +6,7 @@ const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || 'http://localhost:5000'
 let socket = null;
 const listeners = new Map(); // machineId -> Set of callback functions
 const alertListeners = new Set(); // global alert notification callbacks
+const alertAckListeners = new Set(); // live alert acknowledgement sync callbacks
 const machineUpdateListeners = new Set(); // live machine config / alertRules sync callbacks
 
 export const getSocket = () => {
@@ -40,6 +41,11 @@ export const getSocket = () => {
     socket.on('alert_triggered', (alertData) => {
       if (!alertData) return;
       alertListeners.forEach((cb) => cb(alertData));
+    });
+
+    socket.on('alerts_acknowledged', (ackData) => {
+      if (!ackData) return;
+      alertAckListeners.forEach((cb) => cb(ackData));
     });
 
     socket.on('machine_updated', (updateData) => {
@@ -99,6 +105,15 @@ export const subscribeToAlerts = (callback) => {
   };
 };
 
+export const subscribeToAlertAcks = (callback) => {
+  if (typeof callback !== 'function') return () => {};
+  getSocket();
+  alertAckListeners.add(callback);
+  return () => {
+    alertAckListeners.delete(callback);
+  };
+};
+
 export const subscribeToMachineUpdates = (callback) => {
   if (typeof callback !== 'function') return () => {};
   getSocket();
@@ -114,6 +129,7 @@ export const disconnectSocket = () => {
     socket = null;
     listeners.clear();
     alertListeners.clear();
+    alertAckListeners.clear();
     machineUpdateListeners.clear();
   }
 };
@@ -122,6 +138,7 @@ const socketService = {
   getSocket,
   subscribeToMachine,
   subscribeToAlerts,
+  subscribeToAlertAcks,
   subscribeToMachineUpdates,
   disconnectSocket,
 };

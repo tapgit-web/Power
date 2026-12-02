@@ -3,7 +3,7 @@ const AlertLog = require('../models/AlertLog');
 const SystemSettings = require('../models/SystemSettings');
 const { ROLES } = require('../config/constants');
 const { canAccessMachine } = require('../middleware/auth');
-const { broadcastMachineUpdated } = require('../sockets/socketManager');
+const { broadcastMachineUpdated, broadcastAlertAcknowledged } = require('../sockets/socketManager');
 
 // List machines accessible to the current user
 // GET /api/machines
@@ -342,6 +342,11 @@ const acknowledgeAlert = async (req, res) => {
     alert.acknowledgedBy = req.user.email;
     alert.acknowledgedAt = new Date();
     await alert.save();
+    broadcastAlertAcknowledged(alert.machineId, {
+      alertId: String(alert._id),
+      acknowledgedBy: alert.acknowledgedBy,
+      acknowledgedAt: alert.acknowledgedAt,
+    });
     return res.status(200).json({ message: 'Alert acknowledged', alert });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to acknowledge alert' });
@@ -356,12 +361,21 @@ const acknowledgeAllAlerts = async (req, res) => {
     if (req.user.role !== ROLES.ADMIN && !req.user.allMachines) {
       query.machineId = { $in: req.user.assignedMachines || [] };
     }
+    const affectedMachines = await AlertLog.distinct('machineId', query);
+    const acknowledgedAt = new Date();
     await AlertLog.updateMany(query, {
       $set: {
         acknowledged: true,
         acknowledgedBy: req.user.email,
-        acknowledgedAt: new Date(),
+        acknowledgedAt,
       },
+    });
+    affectedMachines.forEach((mId) => {
+      broadcastAlertAcknowledged(mId, {
+        all: true,
+        acknowledgedBy: req.user.email,
+        acknowledgedAt,
+      });
     });
     return res.status(200).json({ message: 'All alerts acknowledged' });
   } catch (error) {

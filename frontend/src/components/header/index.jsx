@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/authContext'
 import { doSignOut } from '../../services/auth'
 import api from '../../services/api'
-import { subscribeToAlerts } from '../../services/socket'
+import { subscribeToAlerts, subscribeToAlertAcks } from '../../services/socket'
 import { MachineManagerModal } from '../common/MachineManagerModal'
 import { UserManagerModal } from '../common/UserManagerModal'
 import { AlertCenterModal } from '../common/AlertCenterModal'
@@ -49,7 +49,50 @@ const Header = () => {
                 } catch {}
             }
         })
-        return () => unsubscribe()
+        const unsubscribeAcks = subscribeToAlertAcks((ackData) => {
+            if (ackData.alertId) {
+                setAlerts((prev) => {
+                    const target = prev.find((a) => String(a._id) === String(ackData.alertId))
+                    if (target && !target.acknowledged) {
+                        setUnreadCount((c) => Math.max(0, c - 1))
+                    }
+                    return prev.map((a) =>
+                        String(a._id) === String(ackData.alertId)
+                            ? {
+                                  ...a,
+                                  acknowledged: true,
+                                  acknowledgedBy: ackData.acknowledgedBy,
+                                  acknowledgedAt: ackData.acknowledgedAt,
+                              }
+                            : a
+                    )
+                })
+            } else if (ackData.all && ackData.machineId) {
+                setAlerts((prev) => {
+                    let newlyAcked = 0
+                    const updated = prev.map((a) => {
+                        if (a.machineId === ackData.machineId && !a.acknowledged) {
+                            newlyAcked += 1
+                            return {
+                                ...a,
+                                acknowledged: true,
+                                acknowledgedBy: ackData.acknowledgedBy,
+                                acknowledgedAt: ackData.acknowledgedAt,
+                            }
+                        }
+                        return a
+                    })
+                    if (newlyAcked > 0) {
+                        setUnreadCount((c) => Math.max(0, c - newlyAcked))
+                    }
+                    return updated
+                })
+            }
+        })
+        return () => {
+            unsubscribe()
+            unsubscribeAcks()
+        }
     }, [userLoggedIn, refreshAlerts])
 
     useEffect(() => {
@@ -61,10 +104,17 @@ const Header = () => {
     const handleAckAlert = async (alertId) => {
         const res = await api.acknowledgeAlert(alertId)
         if (res.success) {
-            setAlerts((prev) =>
-                prev.map((a) => (a._id === alertId ? { ...a, acknowledged: true, acknowledgedBy: currentUser?.email } : a))
-            )
-            setUnreadCount((c) => Math.max(0, c - 1))
+            setAlerts((prev) => {
+                const target = prev.find((a) => String(a._id) === String(alertId))
+                if (target && !target.acknowledged) {
+                    setUnreadCount((c) => Math.max(0, c - 1))
+                }
+                return prev.map((a) =>
+                    String(a._id) === String(alertId)
+                        ? { ...a, acknowledged: true, acknowledgedBy: currentUser?.email }
+                        : a
+                )
+            })
         }
     }
 

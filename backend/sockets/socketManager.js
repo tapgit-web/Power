@@ -143,6 +143,15 @@ const broadcastMachineUpdated = (machineId, updatePayload) => {
   });
 };
 
+// Broadcast alert acknowledgement across all open clients watching the machine
+const broadcastAlertAcknowledged = (machineId, ackPayload) => {
+  if (!ioInstance) return;
+  ioInstance.to(`machine_${machineId}`).emit('alerts_acknowledged', {
+    machineId,
+    ...ackPayload,
+  });
+};
+
 const getLatestCache = (machineId) => {
   return latestTelemetryCache.get(machineId) || null;
 };
@@ -153,5 +162,6 @@ module.exports = {
   broadcastModbusCommand,
   broadcastAlert,
   broadcastMachineUpdated,
+  broadcastAlertAcknowledged,
   getLatestCache,
 };
