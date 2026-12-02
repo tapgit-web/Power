@@ -46,10 +46,20 @@ const MachineTelemetryCard = ({
     if (raw === undefined || raw === null || raw === "") return acc;
     const num = Number(raw);
     if (Number.isNaN(num)) return acc;
+    const regMeta = allTelemetryAddresses.find((a) => a.key === key);
+    const label = (customLabels?.[key] && customLabels[key].trim()) || regMeta?.name || key;
+    const unit = regMeta?.unit ? ` ${regMeta.unit}` : "";
+    const regPart = label !== key ? `${label} (${key})` : key;
     if (rule.max !== null && rule.max !== undefined && num > Number(rule.max)) {
-      acc.push({ key, label: (customLabels?.[key] && customLabels[key].trim()) || key, value: num, condition: "HIGH", threshold: Number(rule.max) });
+      acc.push({
+        key,
+        text: `${regPart} reached ${num.toFixed(2)}${unit}, exceeding max ${Number(rule.max)}${unit}`,
+      });
     } else if (rule.min !== null && rule.min !== undefined && num < Number(rule.min)) {
-      acc.push({ key, label: (customLabels?.[key] && customLabels[key].trim()) || key, value: num, condition: "LOW", threshold: Number(rule.min) });
+      acc.push({
+        key,
+        text: `${regPart} dropped to ${num.toFixed(2)}${unit}, below min ${Number(rule.min)}${unit}`,
+      });
     }
     return acc;
   }, []);
@@ -301,8 +311,8 @@ const MachineTelemetryCard = ({
         <div className="mt-2.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-[11px] font-bold flex flex-wrap items-center gap-2">
           <span>🚨 Active Alert:</span>
           {activeBreaches.map((b) => (
-            <span key={b.key} className="px-2 py-0.5 rounded-md bg-rose-600 text-white font-mono text-[10px]">
-              {b.label} ({b.key}): {b.value.toFixed(2)} {b.condition === "HIGH" ? ">" : "<"} {b.threshold}
+            <span key={b.key} className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px]">
+              {b.text}
             </span>
           ))}
         </div>

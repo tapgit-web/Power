@@ -6,7 +6,7 @@ const CommandWrite = require('../models/CommandWrite');
 const SystemSettings = require('../models/SystemSettings');
 const { broadcastTelemetry, broadcastModbusCommand, broadcastAlert } = require('../sockets/socketManager');
 const { canAccessMachine } = require('../middleware/auth');
-const { ROLES } = require('../config/constants');
+const { ROLES, REGISTER_METADATA } = require('../config/constants');
 
 // In-memory cooldown guard to prevent duplicate alerts on concurrent packets
 const alertCooldownCache = new Map();
@@ -219,15 +219,22 @@ const processTelemetryPacket = async (rawBody, fallbackMachineId = '') => {
           if (now - lastTrig >= cooldownMs) {
             // Set in-memory lock immediately before async DB write to block concurrent duplicates
             alertCooldownCache.set(cacheKey, now);
-            const customLabel = machine.customLabels?.get?.(regKey) || regKey;
-            const opSymbol = condition === 'HIGH' ? '>' : '<';
-            const message = `${machine.displayName || machineId}: ${customLabel} (${regKey}) is ${numVal.toFixed(2)} (${opSymbol} ${threshold})`;
+            const customLabel = (machine.customLabels?.get?.(regKey) || '').trim();
+            const regMeta = REGISTER_METADATA[regKey] || {};
+            const displayRegName = customLabel || regMeta.name || regKey;
+            const regPart = displayRegName !== regKey ? `${displayRegName} (${regKey})` : regKey;
+            const unitSuffix = regMeta.unit ? ` ${regMeta.unit}` : '';
+            const machineLabel = machine.displayName || machineId;
+            const message =
+              condition === 'HIGH'
+                ? `High Alert on Machine ${machineLabel}: ${regPart} reached ${numVal.toFixed(2)}${unitSuffix}, exceeding the maximum limit of ${threshold}${unitSuffix}.`
+                : `Low Alert on Machine ${machineLabel}: ${regPart} dropped to ${numVal.toFixed(2)}${unitSuffix}, below the minimum limit of ${threshold}${unitSuffix}.`;
 
             const alertDoc = await AlertLog.create({
               machineId,
               deviceId: deviceId || machine.deviceId,
               registerKey: regKey,
-              registerLabel: customLabel,
+              registerLabel: displayRegName,
               value: numVal,
               condition,
               threshold,
