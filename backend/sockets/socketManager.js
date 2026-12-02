@@ -134,6 +134,15 @@ const broadcastAlert = (machineId, alertPayload) => {
   ioInstance.to(`machine_${machineId}`).emit('alert_triggered', alertPayload);
 };
 
+// Broadcast machine configuration updates (alertRules, customLabels, logging, etc.) across all open clients
+const broadcastMachineUpdated = (machineId, updatePayload) => {
+  if (!ioInstance) return;
+  ioInstance.to(`machine_${machineId}`).emit('machine_updated', {
+    machineId,
+    ...updatePayload,
+  });
+};
+
 const getLatestCache = (machineId) => {
   return latestTelemetryCache.get(machineId) || null;
 };
@@ -143,5 +152,6 @@ module.exports = {
   broadcastTelemetry,
   broadcastModbusCommand,
   broadcastAlert,
+  broadcastMachineUpdated,
   getLatestCache,
 };

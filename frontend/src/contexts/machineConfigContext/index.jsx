@@ -3,6 +3,7 @@ import { useAuth } from '../authContext';
 import { sanitizeEmailKey } from '../../constants/admins';
 import { ALL_TELEMETRY_ADDRESSES, DEFAULT_ALL_ADDRESS_KEYS } from '../../constants/telemetryAddresses';
 import api from '../../services/api';
+import { subscribeToMachineUpdates } from '../../services/socket';
 
 const CUSTOM_REG_STORAGE_KEY = 'power_monitor_custom_registers';
 
@@ -165,6 +166,61 @@ export const MachineConfigProvider = ({ children }) => {
   useEffect(() => {
     refreshMachines();
   }, [refreshMachines]);
+
+  // Real-time sync when alert rules, custom labels, or machine config changes in another browser/session
+  useEffect(() => {
+    if (!userLoggedIn) return;
+    const unsubscribe = subscribeToMachineUpdates((update) => {
+      const mId = String(update?.machineId || '').trim();
+      if (!mId) return;
+
+      setMachinesConfig((prev) => {
+        const next = { ...prev };
+        let updatedAny = false;
+
+        Object.keys(next).forEach((catKey) => {
+          const cat = next[catKey];
+          if (!cat || typeof cat !== 'object') return;
+          const belongsHere = Array.isArray(cat.allowed) && cat.allowed.includes(mId);
+          if (!belongsHere && catKey !== 'power_meters') return;
+          if (!belongsHere && Object.keys(next).some((k) => Array.isArray(next[k]?.allowed) && next[k].allowed.includes(mId))) {
+            return;
+          }
+
+          updatedAny = true;
+          const cloned = {
+            ...cat,
+            names: { ...(cat.names || {}) },
+            customLabels: { ...(cat.customLabels || {}) },
+            logging: { ...(cat.logging || {}) },
+            alertRules: { ...(cat.alertRules || {}) },
+          };
+
+          if (update.displayName !== undefined) {
+            cloned.names[mId] = update.displayName;
+          }
+          if (update.customLabels !== undefined) {
+            cloned.customLabels[mId] = update.customLabels;
+          }
+          if (update.alertRules !== undefined) {
+            cloned.alertRules[mId] = update.alertRules;
+          }
+          if (update.isLoggingEnabled !== undefined || update.loggingIntervalSec !== undefined) {
+            cloned.logging[mId] = {
+              isLoggingEnabled: update.isLoggingEnabled !== undefined ? Boolean(update.isLoggingEnabled) : Boolean(cloned.logging[mId]?.isLoggingEnabled),
+              loggingIntervalSec: update.loggingIntervalSec || cloned.logging[mId]?.loggingIntervalSec || 60,
+            };
+          }
+
+          next[catKey] = cloned;
+        });
+
+        return updatedAny ? next : prev;
+      });
+    });
+
+    return () => unsubscribe();
+  }, [userLoggedIn]);
 
   // Combined list of built-in addresses + custom registers
   const allTelemetryAddresses = useMemo(() => {

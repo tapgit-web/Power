@@ -3,6 +3,7 @@ const AlertLog = require('../models/AlertLog');
 const SystemSettings = require('../models/SystemSettings');
 const { ROLES } = require('../config/constants');
 const { canAccessMachine } = require('../middleware/auth');
+const { broadcastMachineUpdated } = require('../sockets/socketManager');
 
 // List machines accessible to the current user
 // GET /api/machines
@@ -98,6 +99,11 @@ const updateMachine = async (req, res) => {
 
     await machine.save();
 
+    broadcastMachineUpdated(machineId, {
+      displayName: machine.displayName,
+      category: machine.category,
+    });
+
     return res.status(200).json({
       message: 'Machine updated successfully',
       machine,
@@ -146,6 +152,10 @@ const updateCustomLabels = async (req, res) => {
     if (customLabels && typeof customLabels === 'object') {
       machine.customLabels = customLabels;
       await machine.save();
+      const labelsObj = machine.customLabels instanceof Map
+        ? Object.fromEntries(machine.customLabels)
+        : machine.customLabels;
+      broadcastMachineUpdated(machineId, { customLabels: labelsObj });
     }
 
     return res.status(200).json({
@@ -178,6 +188,11 @@ const toggleMachineLogging = async (req, res) => {
     }
 
     await machine.save();
+
+    broadcastMachineUpdated(machineId, {
+      isLoggingEnabled: machine.isLoggingEnabled,
+      loggingIntervalSec: machine.loggingIntervalSec,
+    });
 
     return res.status(200).json({
       message: `Logging for ${machineId} is now ${machine.isLoggingEnabled ? 'ENABLED' : 'DISABLED'}`,
@@ -272,6 +287,12 @@ const updateAlertRules = async (req, res) => {
       });
       machine.alertRules = sanitized;
       await machine.save();
+
+      const rulesObj = {};
+      machine.alertRules.forEach((val, key) => {
+        rulesObj[key] = typeof val?.toObject === 'function' ? val.toObject() : val;
+      });
+      broadcastMachineUpdated(machineId, { alertRules: rulesObj });
     }
 
     return res.status(200).json({
