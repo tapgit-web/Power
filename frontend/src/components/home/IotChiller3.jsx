@@ -25,10 +25,13 @@ const formatTS = (ts) => {
   return `${day}/${month}/${year} ${hours}:${minutes}:${seconds} ${ampm}`;
 };
 
+const LIVE_TIMEOUT_MS = 60 * 1000; // 1 minute timeout for LIVE ACTIVE status
+
 const MachineTelemetryCard = ({
   machine,
   locationName,
   latestRecord,
+  nowMs = Date.now(),
   selectedAddresses = DEFAULT_ALL_ADDRESS_KEYS,
   customLabels = {},
   alertRules = {},
@@ -37,6 +40,10 @@ const MachineTelemetryCard = ({
   onOpenAlerts,
 }) => {
   const { allTelemetryAddresses = ALL_TELEMETRY_ADDRESSES } = useMachineConfig();
+
+  const lastPacketMs = latestRecord?.receivedAt ?? null;
+  const hasEverReported = Boolean(latestRecord && lastPacketMs !== null);
+  const isOnline = hasEverReported && nowMs - lastPacketMs <= LIVE_TIMEOUT_MS;
 
   const liveValuesObj = latestRecord?.rawValues || latestRecord?.values || {};
   const enabledAlertCount = Object.values(alertRules || {}).filter((r) => r?.enabled).length;
@@ -235,7 +242,15 @@ const MachineTelemetryCard = ({
   return (
     <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm hover:shadow-xl transition-all duration-300 p-4 sm:p-6 lg:p-7 flex flex-col justify-between overflow-hidden relative group">
       {/* Decorative Top Accent Line */}
-      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-600 via-teal-500 to-green-500"></div>
+      <div
+        className={`absolute top-0 left-0 right-0 h-1.5 ${
+          isOnline
+            ? "bg-gradient-to-r from-emerald-600 via-teal-500 to-green-500"
+            : hasEverReported
+            ? "bg-gradient-to-r from-rose-500 via-orange-400 to-slate-400"
+            : "bg-slate-300"
+        }`}
+      ></div>
 
       {/* 1. Header: Machine ID, Location Name, Online Badge, Timestamp in Single Line */}
       <div className="flex flex-row items-center justify-between gap-1.5 sm:gap-3 pb-2.5 sm:pb-4 border-b border-slate-100">
@@ -247,18 +262,43 @@ const MachineTelemetryCard = ({
             <h2 className="text-xs sm:text-base lg:text-lg font-bold text-slate-900 leading-tight truncate">
               {locationName}
             </h2>
-            <div className="flex items-center gap-1 shrink-0">
-              <span className="relative flex h-2 w-2 shrink-0">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-              <span className="text-[9px] font-semibold text-emerald-700 uppercase sm:hidden">
-                Live
-              </span>
-              <span className="hidden sm:inline text-[10px] sm:text-[11px] font-semibold text-emerald-700 tracking-wide uppercase">
-                Live Active
-              </span>
-            </div>
+            {isOnline ? (
+              <div
+                className="flex items-center gap-1 shrink-0"
+                title="Receiving live data within the last 1 minute"
+              >
+                <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span className="text-[9px] font-semibold text-emerald-700 uppercase sm:hidden">
+                  Live
+                </span>
+                <span className="hidden sm:inline text-[10px] sm:text-[11px] font-semibold text-emerald-700 tracking-wide uppercase">
+                  Live Active
+                </span>
+              </div>
+            ) : hasEverReported ? (
+              <div
+                className="flex items-center gap-1 shrink-0"
+                title="Offline: no data received for over 1 minute"
+              >
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500 shrink-0"></span>
+                <span className="text-[9px] sm:text-[11px] font-semibold text-rose-600 tracking-wide uppercase">
+                  Offline
+                </span>
+              </div>
+            ) : (
+              <div
+                className="flex items-center gap-1 shrink-0"
+                title="Waiting for first packet from gateway"
+              >
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-400 shrink-0"></span>
+                <span className="text-[9px] sm:text-[11px] font-semibold text-slate-500 tracking-wide uppercase">
+                  No Data
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1094,6 +1134,13 @@ export const Iot_chiller = ({ searchQuery = "" }) => {
   const [allMachineData, setAllMachineData] = useState({});
   const [logsModalTarget, setLogsModalTarget] = useState(null);
   const [alertModalTarget, setAlertModalTarget] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Tick every 5 seconds to evaluate 1-minute live/offline status automatically
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   // 🔹 Fetch machine keys & initial snapshots from Custom Backend
   useEffect(() => {
@@ -1118,8 +1165,10 @@ export const Iot_chiller = ({ searchQuery = "" }) => {
             const mKey = m.machineId || m._id;
             if (m.latestValues && !updated[mKey]?.records?.length) {
               const vals = m.latestValues;
+              const lastSeenTime = m.lastSeen ? new Date(m.lastSeen).getTime() : null;
               const initialRecord = {
-                ts: m.lastSeen ? new Date(m.lastSeen).getTime() : Date.now(),
+                ts: lastSeenTime,
+                receivedAt: lastSeenTime,
                 v1: vals.R ?? vals.r ?? vals.V1 ?? vals.V_0 ?? null,
                 v2: vals.Y ?? vals.y ?? vals.V2 ?? vals.V_1 ?? null,
                 v3: vals.B ?? vals.b ?? vals.V3 ?? vals.V_2 ?? null,
@@ -1159,6 +1208,7 @@ export const Iot_chiller = ({ searchQuery = "" }) => {
 
         const newRecord = {
           ts: packet.timestamp || Date.now(),
+          receivedAt: packet.receivedAt || Date.now(),
           v1: vals.R ?? vals.r ?? vals.V1 ?? vals.V_0 ?? null,
           v2: vals.Y ?? vals.y ?? vals.V2 ?? vals.V_1 ?? null,
           v3: vals.B ?? vals.b ?? vals.V3 ?? vals.V_2 ?? null,
@@ -1307,6 +1357,7 @@ export const Iot_chiller = ({ searchQuery = "" }) => {
                 machine={machine}
                 locationName={locationName}
                 latestRecord={latestRecord}
+                nowMs={nowMs}
                 selectedAddresses={selectedAddresses}
                 customLabels={customLabels}
                 alertRules={alertRules}
