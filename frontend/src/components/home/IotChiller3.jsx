@@ -47,7 +47,9 @@ const MachineTelemetryCard = ({
 
   const liveValuesObj = latestRecord?.rawValues || latestRecord?.values || {};
   const enabledAlertCount = Object.values(alertRules || {}).filter((r) => r?.enabled).length;
-  const activeBreaches = Object.entries(alertRules || {}).reduce((acc, [key, rule]) => {
+  const activeBreaches = !isOnline
+    ? []
+    : Object.entries(alertRules || {}).reduce((acc, [key, rule]) => {
     if (!rule?.enabled) return acc;
     const raw = liveValuesObj[key];
     if (raw === undefined || raw === null || raw === "") return acc;
