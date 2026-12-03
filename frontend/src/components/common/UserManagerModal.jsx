@@ -1,7 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useMachineConfig } from '../../contexts/machineConfigContext';
 import { adminCreateUser } from '../../services/auth';
+import api from '../../services/api';
 import { ADMIN_EMAILS } from '../../constants/admins';
+
+const formatAuditTime = (ts) => {
+  if (!ts) return '-';
+  const d = new Date(ts);
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  let hours = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  const seconds = String(d.getSeconds()).padStart(2, '0');
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12 || 12;
+  return `${day}/${month}/${year} ${hours}:${minutes}:${seconds} ${ampm}`;
+};
+
+const ACTION_BADGE_COLORS = {
+  LOGIN: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  LOGOUT: 'bg-slate-100 text-slate-700 border-slate-200',
+  REGISTER: 'bg-teal-100 text-teal-800 border-teal-200',
+  CREATE_USER: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+  UPDATE_USER: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  DELETE_USER: 'bg-rose-100 text-rose-800 border-rose-200',
+  UPDATE_ALERTS: 'bg-amber-100 text-amber-800 border-amber-200',
+  ACK_ALERT: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  ACK_ALL_ALERTS: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  MODBUS_WRITE: 'bg-purple-100 text-purple-800 border-purple-200',
+};
 
 export const UserManagerModal = ({ isOpen, onClose }) => {
   const {
@@ -32,11 +60,39 @@ export const UserManagerModal = ({ isOpen, onClose }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
 
+  // Active tab & User Activity Logs state
+  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'logs'
+  const [userLogs, setUserLogs] = useState([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logEmailFilter, setLogEmailFilter] = useState('');
+  const [logActionFilter, setLogActionFilter] = useState('ALL');
+  const [logLimit, setLogLimit] = useState(100);
+
+  const fetchUserLogs = useCallback(async () => {
+    setLogsLoading(true);
+    try {
+      const res = await api.getUserLogs(logEmailFilter, logActionFilter, logLimit);
+      if (res.success && Array.isArray(res.data?.logs)) {
+        setUserLogs(res.data.logs);
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message || 'Failed to load user activity logs.' });
+    } finally {
+      setLogsLoading(false);
+    }
+  }, [logEmailFilter, logActionFilter, logLimit]);
+
   useEffect(() => {
     if (isOpen && refreshUsers) {
       refreshUsers();
     }
   }, [isOpen, refreshUsers]);
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'logs') {
+      fetchUserLogs();
+    }
+  }, [isOpen, activeTab, fetchUserLogs]);
 
   if (!isOpen) return null;
 
@@ -279,7 +335,35 @@ export const UserManagerModal = ({ isOpen, onClose }) => {
           </div>
         )}
 
-        {/* Action Bar */}
+        {/* Tab Bar */}
+        <div className="px-6 pt-3 pb-2 bg-white border-b border-gray-200 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('users')}
+            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'users'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            👥 User Directory ({usersList.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('logs')}
+            className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'logs'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            📋 User Activity Logs
+          </button>
+        </div>
+
+        {/* Action Bar (Users Tab) */}
+        {activeTab === 'users' ? (
+        <>
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-4 pb-3 bg-slate-50 border-b border-gray-200">
           <div className="flex items-center gap-2 flex-1 max-w-sm">
             <div className="relative w-full">
@@ -735,6 +819,121 @@ export const UserManagerModal = ({ isOpen, onClose }) => {
             )}
           </div>
         </div>
+        </>
+        ) : (
+        /* User Activity Logs Tab */
+        <div className="flex-1 flex flex-col overflow-hidden">
+          <div className="px-6 py-3 bg-slate-50 border-b border-gray-200 flex flex-wrap items-end justify-between gap-2.5">
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">User Email</label>
+                <input
+                  type="text"
+                  placeholder="Filter by email..."
+                  value={logEmailFilter}
+                  onChange={(e) => setLogEmailFilter(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 w-44"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Action</label>
+                <select
+                  value={logActionFilter}
+                  onChange={(e) => setLogActionFilter(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                >
+                  <option value="ALL">All Actions</option>
+                  <option value="LOGIN">Login</option>
+                  <option value="LOGOUT">Logout</option>
+                  <option value="REGISTER">Register</option>
+                  <option value="ACK_ALERT">Acknowledge Alert</option>
+                  <option value="ACK_ALL_ALERTS">Acknowledge All Alerts</option>
+                  <option value="UPDATE_ALERTS">Update Alert Rules</option>
+                  <option value="UPDATE_LABELS">Update Labels</option>
+                  <option value="TOGGLE_LOGGING">Toggle Logging</option>
+                  <option value="UPDATE_GLOBAL_SETTINGS">Global Logging Settings</option>
+                  <option value="CREATE_MACHINE">Create Machine</option>
+                  <option value="UPDATE_MACHINE">Update Machine</option>
+                  <option value="DELETE_MACHINE">Delete Machine</option>
+                  <option value="CREATE_USER">Create User</option>
+                  <option value="UPDATE_USER">Update User</option>
+                  <option value="DELETE_USER">Delete User</option>
+                  <option value="MODBUS_WRITE">Modbus Write</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Limit</label>
+                <select
+                  value={logLimit}
+                  onChange={(e) => setLogLimit(Number(e.target.value))}
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                >
+                  {[50, 100, 250, 500].map((v) => (
+                    <option key={v} value={v}>{v} rows</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={fetchUserLogs}
+              disabled={logsLoading}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {logsLoading ? 'Loading...' : '↻ Refresh'}
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-auto p-6">
+            {logsLoading ? (
+              <div className="flex flex-col items-center justify-center py-14 text-slate-500">
+                <div className="w-8 h-8 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin mb-3"></div>
+                <p className="text-xs font-semibold">Loading user activity logs...</p>
+              </div>
+            ) : userLogs.length === 0 ? (
+              <div className="text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                <p className="text-sm font-bold text-slate-600">No user activity logs found</p>
+                <p className="text-xs text-slate-400 mt-1">Logins, logouts, alert changes, and admin edits will appear here.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-xl shadow-xs">
+                <table className="min-w-full divide-y divide-slate-200 text-xs">
+                  <thead className="bg-slate-100 sticky top-0">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-bold text-slate-700 whitespace-nowrap">Time</th>
+                      <th className="px-3 py-2 text-left font-bold text-slate-700 whitespace-nowrap">User</th>
+                      <th className="px-3 py-2 text-left font-bold text-slate-700 whitespace-nowrap">Action</th>
+                      <th className="px-3 py-2 text-left font-bold text-slate-700 whitespace-nowrap">Target</th>
+                      <th className="px-3 py-2 text-left font-bold text-slate-700">Details</th>
+                      <th className="px-3 py-2 text-left font-bold text-slate-700 whitespace-nowrap">IP</th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white divide-y divide-slate-100">
+                    {userLogs.map((log, idx) => (
+                      <tr key={log._id || idx} className="hover:bg-slate-50">
+                        <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{formatAuditTime(log.timestamp)}</td>
+                        <td className="px-3 py-2 font-semibold text-slate-800 whitespace-nowrap">
+                          {log.userEmail}
+                          <span className="ml-1.5 text-[9px] uppercase font-bold text-slate-400">({log.userRole})</span>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${ACTION_BADGE_COLORS[log.action] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-slate-700 whitespace-nowrap">{log.target || '-'}</td>
+                        <td className="px-3 py-2 text-slate-700">{log.details || '-'}</td>
+                        <td className="px-3 py-2 font-mono text-[10px] text-slate-500 whitespace-nowrap">{log.ipAddress || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+        )}
 
         {/* Modal Footer */}
         <div className="px-6 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-between shrink-0">

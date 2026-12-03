@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const { generateToken } = require('../middleware/auth');
 const { DEFAULT_ADMIN_EMAIL, ROLES } = require('../config/constants');
+const { logUserActivity } = require('../utils/auditLogger');
 
 // Login endpoint: POST /api/auth/login
 const login = async (req, res) => {
@@ -44,6 +45,15 @@ const login = async (req, res) => {
 
     // Generate JWT
     const token = generateToken(user);
+
+    await logUserActivity({
+      req,
+      userEmail: user.email,
+      userRole: user.role,
+      action: 'LOGIN',
+      target: user.email,
+      details: 'Signed in successfully',
+    });
 
     return res.status(200).json({
       message: 'Login successful',
@@ -98,6 +108,15 @@ const register = async (req, res) => {
 
     const token = generateToken(user);
 
+    await logUserActivity({
+      req,
+      userEmail: user.email,
+      userRole: user.role,
+      action: 'REGISTER',
+      target: user.email,
+      details: 'Registered new user account',
+    });
+
     return res.status(201).json({
       message: 'Registration successful',
       token,
@@ -128,8 +147,20 @@ const getMe = async (req, res) => {
   }
 };
 
+// Logout audit endpoint: POST /api/auth/logout
+const logout = async (req, res) => {
+  await logUserActivity({
+    req,
+    action: 'LOGOUT',
+    target: req.user?.email || '',
+    details: 'Signed out of dashboard',
+  });
+  return res.status(200).json({ message: 'Logged out successfully' });
+};
+
 module.exports = {
   login,
   register,
   getMe,
+  logout,
 };

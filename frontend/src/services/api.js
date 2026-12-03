@@ -60,12 +60,25 @@ export const api = {
 
   getMe: async () => request('/api/auth/me'),
 
+  logoutRequest: async () =>
+    request('/api/auth/logout', {
+      method: 'POST',
+    }),
+
   logout: () => {
     setAuthToken(null);
   },
 
-  // User Management (Admin)
+  // User Management & Audit Logs (Admin)
   listUsers: async () => request('/api/admin/users'),
+
+  getUserLogs: async (email = '', action = 'ALL', limit = 100) => {
+    const params = new URLSearchParams();
+    if (email) params.append('email', email);
+    if (action && action !== 'ALL') params.append('action', action);
+    if (limit) params.append('limit', limit);
+    return request(`/api/admin/users/logs?${params.toString()}`);
+  },
 
   createUser: async ({ email, password, role, assignedMachines, allMachines }) =>
     request('/api/admin/users', {

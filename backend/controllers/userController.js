@@ -1,5 +1,7 @@
 const User = require('../models/User');
+const UserLog = require('../models/UserLog');
 const { ROLES, DEFAULT_ADMIN_EMAIL } = require('../config/constants');
+const { logUserActivity } = require('../utils/auditLogger');
 
 // List all users: GET /api/admin/users
 const listUsers = async (req, res) => {
@@ -46,6 +48,13 @@ const createUser = async (req, res) => {
       role: validRole,
       assignedMachines: assigned,
       allMachines: isAll,
+    });
+
+    await logUserActivity({
+      req,
+      action: 'CREATE_USER',
+      target: newUser.email,
+      details: `Created user ${newUser.email} (role: ${newUser.role}, ${isAll ? 'all machines' : `${assigned.length} machines`})`,
     });
 
     return res.status(201).json({
@@ -95,6 +104,13 @@ const updateUser = async (req, res) => {
 
     await user.save();
 
+    await logUserActivity({
+      req,
+      action: 'UPDATE_USER',
+      target: user.email,
+      details: `Updated permissions for ${user.email} (role: ${user.role}, ${user.allMachines ? 'all machines' : `${user.assignedMachines.length} machines`})`,
+    });
+
     return res.status(200).json({
       message: 'User updated successfully',
       user: {
@@ -127,9 +143,41 @@ const deleteUser = async (req, res) => {
 
     await User.findByIdAndDelete(id);
 
+    await logUserActivity({
+      req,
+      action: 'DELETE_USER',
+      target: user.email,
+      details: `Deleted user account ${user.email}`,
+    });
+
     return res.status(200).json({ message: `User "${user.email}" deleted successfully` });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to delete user' });
+  }
+};
+
+// Query user audit logs: GET /api/admin/users/logs
+const getUserLogs = async (req, res) => {
+  try {
+    const { email, action, limit = 100 } = req.query;
+    const query = {};
+    if (email && email.trim()) {
+      query.userEmail = { $regex: email.trim(), $options: 'i' };
+    }
+    if (action && action.trim() && action !== 'ALL') {
+      query.action = action.trim();
+    }
+
+    const logs = await UserLog.find(query)
+      .sort({ timestamp: -1 })
+      .limit(Math.min(parseInt(limit, 10) || 100, 500));
+
+    return res.status(200).json({
+      count: logs.length,
+      logs,
+    });
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to fetch user activity logs' });
   }
 };
 
@@ -138,4 +186,5 @@ module.exports = {
   createUser,
   updateUser,
   deleteUser,
+  getUserLogs,
 };

@@ -34,6 +34,9 @@ export const doCreateUserWithEmailAndPassword = async (email, password) => {
  * Sign out of Custom Backend
  */
 export const doSignOut = async () => {
+  try {
+    await api.logoutRequest();
+  } catch {}
   api.logout();
   setAuthToken(null);
   window.dispatchEvent(

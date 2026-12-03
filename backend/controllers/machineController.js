@@ -4,6 +4,7 @@ const SystemSettings = require('../models/SystemSettings');
 const { ROLES } = require('../config/constants');
 const { canAccessMachine } = require('../middleware/auth');
 const { broadcastMachineUpdated, broadcastAlertAcknowledged } = require('../sockets/socketManager');
+const { logUserActivity } = require('../utils/auditLogger');
 
 // List machines accessible to the current user
 // GET /api/machines
@@ -71,6 +72,13 @@ const createMachine = async (req, res) => {
       loggingIntervalSec: 60,
     });
 
+    await logUserActivity({
+      req,
+      action: 'CREATE_MACHINE',
+      target: cleanId,
+      details: `Created machine ${cleanId} (${newMachine.displayName})`,
+    });
+
     return res.status(201).json({
       message: 'Machine created successfully',
       machine: newMachine,
@@ -104,6 +112,13 @@ const updateMachine = async (req, res) => {
       category: machine.category,
     });
 
+    await logUserActivity({
+      req,
+      action: 'UPDATE_MACHINE',
+      target: machineId,
+      details: `Updated machine ${machineId} (${machine.displayName})`,
+    });
+
     return res.status(200).json({
       message: 'Machine updated successfully',
       machine,
@@ -125,6 +140,13 @@ const deleteMachine = async (req, res) => {
     }
 
     await Machine.findByIdAndDelete(machineId);
+
+    await logUserActivity({
+      req,
+      action: 'DELETE_MACHINE',
+      target: machineId,
+      details: `Deleted machine ${machineId}`,
+    });
 
     return res.status(200).json({ message: `Machine "${machineId}" deleted successfully` });
   } catch (error) {
@@ -156,6 +178,13 @@ const updateCustomLabels = async (req, res) => {
         ? Object.fromEntries(machine.customLabels)
         : machine.customLabels;
       broadcastMachineUpdated(machineId, { customLabels: labelsObj });
+
+      await logUserActivity({
+        req,
+        action: 'UPDATE_LABELS',
+        target: machineId,
+        details: `Updated register labels for ${machineId} (${Object.keys(labelsObj || {}).length} custom labels)`,
+      });
     }
 
     return res.status(200).json({
@@ -192,6 +221,13 @@ const toggleMachineLogging = async (req, res) => {
     broadcastMachineUpdated(machineId, {
       isLoggingEnabled: machine.isLoggingEnabled,
       loggingIntervalSec: machine.loggingIntervalSec,
+    });
+
+    await logUserActivity({
+      req,
+      action: 'TOGGLE_LOGGING',
+      target: machineId,
+      details: `Set history logging for ${machineId} to ${machine.isLoggingEnabled ? 'ON' : 'OFF'} (${machine.loggingIntervalSec}s interval)`,
     });
 
     return res.status(200).json({
@@ -238,6 +274,13 @@ const updateSystemSettings = async (req, res) => {
     }
 
     await settings.save();
+
+    await logUserActivity({
+      req,
+      action: 'UPDATE_GLOBAL_SETTINGS',
+      target: 'global_config',
+      details: `Set global history logging to ${settings.globalLoggingEnabled ? 'ON' : 'OFF'}`,
+    });
 
     return res.status(200).json({
       message: 'Global settings updated successfully',
@@ -293,6 +336,14 @@ const updateAlertRules = async (req, res) => {
         rulesObj[key] = typeof val?.toObject === 'function' ? val.toObject() : val;
       });
       broadcastMachineUpdated(machineId, { alertRules: rulesObj });
+
+      const activeRuleCount = Object.values(rulesObj).filter((r) => r?.enabled).length;
+      await logUserActivity({
+        req,
+        action: 'UPDATE_ALERTS',
+        target: machineId,
+        details: `Updated alert rules for ${machineId} (${activeRuleCount} active rules)`,
+      });
     }
 
     return res.status(200).json({
@@ -347,6 +398,14 @@ const acknowledgeAlert = async (req, res) => {
       acknowledgedBy: alert.acknowledgedBy,
       acknowledgedAt: alert.acknowledgedAt,
     });
+
+    await logUserActivity({
+      req,
+      action: 'ACK_ALERT',
+      target: alert.machineId,
+      details: `Acknowledged alert on ${alert.machineId} (${alert.registerKey}): ${alert.message}`,
+    });
+
     return res.status(200).json({ message: 'Alert acknowledged', alert });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to acknowledge alert' });
@@ -377,6 +436,14 @@ const acknowledgeAllAlerts = async (req, res) => {
         acknowledgedAt,
       });
     });
+
+    await logUserActivity({
+      req,
+      action: 'ACK_ALL_ALERTS',
+      target: affectedMachines.join(', ') || 'ALL',
+      details: `Acknowledged all alerts across ${affectedMachines.length} machine(s)`,
+    });
+
     return res.status(200).json({ message: 'All alerts acknowledged' });
   } catch (error) {
     return res.status(500).json({ error: 'Failed to acknowledge alerts' });

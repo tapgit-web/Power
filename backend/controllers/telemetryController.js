@@ -7,6 +7,7 @@ const SystemSettings = require('../models/SystemSettings');
 const { broadcastTelemetry, broadcastModbusCommand, broadcastAlert } = require('../sockets/socketManager');
 const { canAccessMachine } = require('../middleware/auth');
 const { ROLES, REGISTER_METADATA } = require('../config/constants');
+const { logUserActivity } = require('../utils/auditLogger');
 
 // In-memory cooldown guard to prevent duplicate alerts on concurrent packets
 const alertCooldownCache = new Map();
@@ -435,6 +436,13 @@ const dispatchModbusWrite = async (req, res) => {
 
     // Broadcast command over Socket.IO to any listening gateway or clients
     broadcastModbusCommand(machineId, commandPayload);
+
+    await logUserActivity({
+      req,
+      action: 'MODBUS_WRITE',
+      target: machineId,
+      details: `Dispatched Modbus write command (${method}) to ${machineId} (${formattedList.length} register item(s))`,
+    });
 
     return res.status(201).json({
       message: 'Modbus command queued successfully',
